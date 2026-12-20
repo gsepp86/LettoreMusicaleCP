@@ -1,5 +1,9 @@
 # Lettore musicale CP 2.0
 
+## Anteprima
+
+![Interfaccia del Lettore musicale CP](docs/screenshots/interfaccia.png)
+
 Lettore musicale moderno e senza fronzoli per Windows. Un disco in vinile gira mentre la musica suona, la copertina dell'album diventa l'etichetta del disco, e la playlist resta a portata di mano sulla destra.
 
 ## Se vuoi contribuire al mio lavoro ti lascio in basso il pulsante per contribuire anche con una piccola donazione simbolica visto che una app così utile gratis per sempre non la trovi ovunque apprezzo il gesto ;-)
