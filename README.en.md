@@ -1,0 +1,30 @@
+# Lettore musicale CP (Music Player CP)
+
+🇮🇹 [Versione italiana](README.md)
+
+Modern, no-frills music player for Windows: a vinyl record spins while music plays, the album cover becomes the record label, and the playlist stays on the right.
+
+🌐 **Language:** the program interface is available in **English** and Italian.
+
+![Screenshot](docs/screenshots/interfaccia.png)
+
+## Features
+
+- Animated vinyl with cover art from file tags
+- Resizable side playlist, seek bar, next/previous with auto-advance
+- Light and dark theme, Italian or English interface
+- MP3, FLAC, WAV, OGG, M4A/AAC, AIFF directly; Opus and WMA via ffmpeg
+
+## Download
+
+Download the latest version from the [Releases](https://github.com/gsepp86/LettoreMusicaleCP/releases) page of this repository, if available. For build instructions, see the [Italian README](README.md).
+
+## Support the project
+
+If you would like to support my work, press the button below to donate an amount of your choice. Thank you if you do! 😉
+
+<a href="https://paypal.me/PeppeCP"><img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal&style=for-the-badge" alt="Donate via PayPal" width="220"></a>
+
+## License
+
+MIT © Peppe CP. Created by Peppe CP with the help of AI.

@@ -1,5 +1,7 @@
 # Lettore musicale CP 2.0
 
+🇬🇧 [English version](README.en.md)
+
 ## Anteprima
 
 ![Interfaccia del Lettore musicale CP](docs/screenshots/interfaccia.png)
@@ -12,7 +14,7 @@ Se vuoi sostenere il mio lavoro, premi il pulsante qui sotto per donare una somm
 
 <a href="https://paypal.me/PeppeCP"><img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal&style=for-the-badge" alt="Donate via PayPal" width="220"></a>
 
-Repository: https://github.com/gsepp86/VISUAL-IMMAGINI-CP
+Repository: https://github.com/gsepp86/LettoreMusicaleCP
 
 ## Novità della versione 2.0
 
