@@ -1,4 +1,4 @@
-# Lettore musicale CP 2.1.0
+# Lettore musicale CP 2.1.1
 
 🇬🇧 [English version](README.en.md)
 
@@ -16,6 +16,12 @@ Se vuoi sostenere il mio lavoro, premi il pulsante qui sotto per donare una somm
 
 Repository: https://github.com/gsepp86/LettoreMusicaleCP
 
+## Novità della versione 2.1.1
+
+- **Trascina-e-rilascia corretto**: rilasciando file audio sulla finestra i brani vengono aggiunti davvero; funzionano anche cartelle intere e più file insieme, i file non supportati vengono segnalati
+- **Salva e apri playlist**: dal menu **File** o dai pulsanti sopra la playlist, in formato standard **M3U8** (leggibile anche da altri lettori); si aprono anche i vecchi `.m3u` e si può trascinare una playlist sulla finestra
+- **Icona dei file distinta**: i file audio e le playlist associati mostrano un foglio con un disco, diversa dall'icona del programma
+
 ## Novità della versione 2.1.0
 
 - **Opus e WMA senza ffmpeg**: Opus è decodificato dal programma stesso, WMA dal sistema multimediale già presente in Windows 10/11. Non serve più scaricare niente
@@ -28,7 +34,7 @@ Repository: https://github.com/gsepp86/LettoreMusicaleCP
 
 ## Novità della versione 2.0.1
 
-- **Installer Windows**: `LettoreMusicaleCP_Setup_2.1.0.exe` nella pagina delle release, con icona nel menu Start, icona sul Desktop facoltativa e voce "Apri con" per i file audio facoltativa (senza cambiare il programma predefinito)
+- **Installer Windows**: `LettoreMusicaleCP_Setup_2.1.1.exe` nella pagina delle release, con icona nel menu Start, icona sul Desktop facoltativa e voce "Apri con" per i file audio facoltativa (senza cambiare il programma predefinito)
 - **Niente più errore `VCRUNTIME140.dll` mancante** sui PC puliti: il runtime Microsoft è incluso nell'eseguibile
 - Resta disponibile la versione portatile a singolo file
 
@@ -64,7 +70,8 @@ Non serve installare codec o programmi aggiuntivi. Se `ffmpeg.exe` è presente a
 
 ## Uso
 
-- **File → Aggiungi file…** per scegliere uno o più brani, oppure trascina i file audio sulla finestra
+- **File → Aggiungi file…** per scegliere uno o più brani, oppure trascina file audio, cartelle o playlist sulla finestra
+- **File → Salva playlist…** per salvare la playlist in un file `.m3u8`; **File → Apri playlist…** per riaprirla (anche `.m3u`)
 - **Barra spaziatrice** per riproduzione e pausa
 - Clic su un brano nella playlist per riprodurlo
 - Clic sulla barra di avanzamento per saltare in un punto del brano
@@ -74,7 +81,7 @@ Non serve installare codec o programmi aggiuntivi. Se `ffmpeg.exe` è presente a
 
 ## Installazione
 
-Scarica `LettoreMusicaleCP_Setup_2.1.0.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start. In alternativa, `LettoreMusicaleCP-2.1.0.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro.
+Scarica `LettoreMusicaleCP_Setup_2.1.1.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start. In alternativa, `LettoreMusicaleCP-2.1.1.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro.
 
 ## Compilazione dal sorgente
 

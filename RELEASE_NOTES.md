@@ -1,20 +1,16 @@
-## Lettore Musicale CP 2.1.0
+## Lettore Musicale CP 2.1.1
 
 Lettore musicale moderno e senza fronzoli per Windows: un disco in vinile gira mentre la musica suona, la copertina dell'album diventa l'etichetta del disco e la playlist resta a portata di mano sulla destra. Interfaccia in italiano e inglese, tema scuro e chiaro.
 
-### Novità della 2.1.0
+### Novità della 2.1.1
 
-- **Opus e WMA senza ffmpeg**: Opus è decodificato direttamente dal programma, WMA dal sistema multimediale già presente in Windows 10/11. Non serve più scaricare né copiare niente. (I file WMA protetti da DRM non possono essere riprodotti; nelle edizioni Windows N serve il Media Feature Pack gratuito di Microsoft.)
-- **Più formati**: MP3, MP2, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, WMA, AIFF, CAF e l'audio di MKA, WebM e MP4.
-- **Interfaccia più moderna**: playlist con durata dei brani e conteggio, tempi ai lati della barra di avanzamento, controllo del volume, pulsante Ripeti e trascina-e-rilascia dei file audio sulla finestra.
-- **Impostazioni ricordate**: tema, lingua, playlist, volume e Ripeti restano salvati alla riapertura.
-- **Finestra Informazioni**: nuovo pulsante **Cerca aggiornamenti**, pulsante donazioni con la dicitura corretta e link al codice sorgente corretto.
-- **Anteprima nella barra delle applicazioni**: passando il mouse sull'icona si vedono solo nome della traccia e artista, senza mostrare l'interfaccia.
-- Corretto il titolo che restava "Nessun brano" quando la riproduzione non partiva.
+- **Trascina-e-rilascia corretto**: rilasciando file audio sulla finestra i brani vengono aggiunti davvero. Funzionano anche cartelle intere e più file insieme; i file non supportati vengono segnalati invece di sparire in silenzio.
+- **Salva e apri playlist**: dal menu **File** o dai pulsanti sopra la playlist. Formato standard **M3U8**, leggibile anche da altri lettori, con percorsi relativi quando possibile. Si aprono anche i vecchi file `.m3u` e si può trascinare una playlist sulla finestra; se ci sono già brani, il programma chiede se sostituirli o aggiungere.
+- **Icona dei file distinta**: i file audio e le playlist associati mostrano un foglio con un disco vicino, riconoscibile e diversa dall'icona del programma. Il programma predefinito non viene cambiato.
 
 ### Download
 
-Scarica **`LettoreMusicaleCP_Setup_2.1.0.exe`** qui sotto e avvialo: si installa anche sopra le versioni precedenti. In alternativa, `LettoreMusicaleCP-2.1.0.exe` è la versione portatile a singolo file: basta scaricarla e avviarla.
+Scarica **`LettoreMusicaleCP_Setup_2.1.1.exe`** qui sotto e avvialo: si installa anche sopra le versioni precedenti. In alternativa, `LettoreMusicaleCP-2.1.1.exe` è la versione portatile a singolo file: basta scaricarla e avviarla.
 
 ---
 

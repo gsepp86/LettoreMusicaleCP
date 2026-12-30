@@ -1,4 +1,4 @@
-// Lettore Musicale CP 2.1: disco in vinile, playlist, tag e copertine.
+// Lettore Musicale CP 2.1.1: disco in vinile, playlist, tag e copertine.
 // Formati: MP3, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, AIFF, CAF, MP2,
 // MKA/WebM/MP4 (audio) diretti; WMA tramite Media Foundation di Windows.
 // ffmpeg resta solo un ripiego facoltativo, mai obbligatorio.
@@ -27,6 +27,12 @@ const NATIVE_EXTS: &[&str] = &[
 const OPUS_EXTS: &[&str] = &["opus"];
 /// WMA: Media Foundation di Windows (codec gia presente in Windows 10/11).
 const WMA_EXTS: &[&str] = &["wma"];
+/// Playlist standard, leggibili anche da altri lettori.
+const PLAYLIST_EXTS: &[&str] = &["m3u8", "m3u"];
+
+fn is_playlist(path: &Path) -> bool {
+    PLAYLIST_EXTS.contains(&ext_of(path).as_str())
+}
 
 fn all_exts() -> Vec<&'static str> {
     NATIVE_EXTS
@@ -47,7 +53,7 @@ const ACCENT: Color32 = Color32::from_rgb(58, 140, 235);
 const ACCENT_DEEP: Color32 = Color32::from_rgb(38, 106, 189);
 const PAYPAL: Color32 = Color32::from_rgb(0, 112, 186);
 const ERROR: Color32 = Color32::from_rgb(214, 82, 82);
-const VERSION: &str = "2.1.0";
+const VERSION: &str = "2.1.1";
 const HOMEPAGE: &str = "https://github.com/gsepp86/LettoreMusicaleCP";
 const RELEASES_URL: &str = "https://github.com/gsepp86/LettoreMusicaleCP/releases/latest";
 const UPDATE_API: &str =
@@ -73,6 +79,10 @@ struct Tr {
     menu_file: &'static str,
     menu_settings: &'static str,
     add_files: &'static str,
+    open_playlist: &'static str,
+    save_playlist: &'static str,
+    clear_playlist: &'static str,
+    playlist_filter: &'static str,
     audio_filter: &'static str,
     playlist: &'static str,
     playlist_empty: &'static str,
@@ -112,6 +122,16 @@ struct Tr {
     err_drm: &'static str,
     err_codec: &'static str,
     err_unsupported: &'static str,
+    playlist_saved: &'static str,
+    err_playlist_save: &'static str,
+    err_playlist_open: &'static str,
+    playlist_empty_file: &'static str,
+    replace_playlist_title: &'static str,
+    replace_playlist_body: &'static str,
+    replace_button: &'static str,
+    append_button: &'static str,
+    cancel_button: &'static str,
+    unsupported_ignored: &'static str, // contiene {n}
 }
 
 const TR_IT: Tr = Tr {
@@ -120,6 +140,10 @@ const TR_IT: Tr = Tr {
     menu_file: "File",
     menu_settings: "Impostazioni",
     add_files: "Aggiungi file…",
+    open_playlist: "Apri playlist…",
+    save_playlist: "Salva playlist…",
+    clear_playlist: "Svuota",
+    playlist_filter: "Playlist M3U8",
     audio_filter: "Audio",
     playlist: "Playlist",
     playlist_empty: "Aggiungi dei file audio dal menu File, oppure trascinali qui.",
@@ -162,6 +186,16 @@ const TR_IT: Tr = Tr {
     err_drm: "File protetto da DRM: non può essere riprodotto",
     err_codec: "Codec non presente in questa edizione di Windows (manca il Media Feature Pack)",
     err_unsupported: "Formato non supportato",
+    playlist_saved: "Playlist salvata.",
+    err_playlist_save: "Impossibile salvare la playlist",
+    err_playlist_open: "Impossibile aprire la playlist",
+    playlist_empty_file: "La playlist non contiene brani leggibili.",
+    replace_playlist_title: "Apri playlist",
+    replace_playlist_body: "La playlist corrente verrà sostituita. Puoi anche aggiungere i brani a quelli già presenti.",
+    replace_button: "Sostituisci",
+    append_button: "Aggiungi",
+    cancel_button: "Annulla",
+    unsupported_ignored: "{n} file non supportati ignorati.",
 };
 
 const TR_EN: Tr = Tr {
@@ -170,6 +204,10 @@ const TR_EN: Tr = Tr {
     menu_file: "File",
     menu_settings: "Settings",
     add_files: "Add files…",
+    open_playlist: "Open playlist…",
+    save_playlist: "Save playlist…",
+    clear_playlist: "Clear",
+    playlist_filter: "M3U8 playlist",
     audio_filter: "Audio",
     playlist: "Playlist",
     playlist_empty: "Add audio files from the File menu, or drag them here.",
@@ -212,6 +250,16 @@ const TR_EN: Tr = Tr {
     err_drm: "DRM-protected file: it cannot be played",
     err_codec: "Codec missing in this Windows edition (Media Feature Pack not installed)",
     err_unsupported: "Unsupported format",
+    playlist_saved: "Playlist saved.",
+    err_playlist_save: "Could not save the playlist",
+    err_playlist_open: "Could not open the playlist",
+    playlist_empty_file: "The playlist contains no readable tracks.",
+    replace_playlist_title: "Open playlist",
+    replace_playlist_body: "The current playlist will be replaced. You can also add the tracks to the existing ones.",
+    replace_button: "Replace",
+    append_button: "Add",
+    cancel_button: "Cancel",
+    unsupported_ignored: "{n} unsupported files ignored.",
 };
 
 impl Lang {
@@ -322,6 +370,132 @@ struct Track {
     artist: Option<String>,
     duration: Option<Duration>,
     cover: Option<Vec<u8>>,
+}
+
+
+/// Percorso relativo a `base_dir` quando possibile (stesso disco su Windows),
+/// altrimenti percorso assoluto: la playlist resta valida spostando la cartella.
+fn relative_path(base_dir: &Path, path: &Path) -> PathBuf {
+    use std::path::Component;
+    let base: Vec<Component> = base_dir.components().collect();
+    let target: Vec<Component> = path.components().collect();
+    let mut common = 0;
+    while common < base.len()
+        && common < target.len()
+        && base[common].as_os_str() == target[common].as_os_str()
+    {
+        common += 1;
+    }
+    // Prefissi diversi (es. dischi diversi): meglio l'assoluto.
+    if common == 0 {
+        return path.to_path_buf();
+    }
+    let mut out = PathBuf::new();
+    for _ in common..base.len() {
+        out.push("..");
+    }
+    for comp in &target[common..] {
+        out.push(comp.as_os_str());
+    }
+    if out.as_os_str().is_empty() {
+        path.to_path_buf()
+    } else {
+        out
+    }
+}
+
+/// Scrive la playlist in formato M3U8 standard (UTF-8), con durata e
+/// artista/titolo nelle righe EXTINF e percorsi relativi quando possibile.
+fn write_playlist_file(path: &Path, tracks: &[Track]) -> std::io::Result<()> {
+    let base = path.parent().unwrap_or_else(|| Path::new(""));
+    let mut out = String::from("#EXTM3U\n");
+    for track in tracks {
+        let secs = track.duration.map(|d| d.as_secs() as i64).unwrap_or(-1);
+        let label = match &track.artist {
+            Some(a) if !a.trim().is_empty() => format!("{a} - {}", track.title),
+            _ => track.title.clone(),
+        };
+        out.push_str(&format!("#EXTINF:{secs},{label}\n"));
+        out.push_str(&relative_path(base, &track.path).to_string_lossy());
+        out.push('\n');
+    }
+    std::fs::write(path, out)
+}
+
+/// Legge una playlist M3U/M3U8: salta commenti e righe vuote, risolve i
+/// percorsi relativi rispetto alla cartella della playlist. Accetta anche
+/// file salvati in codifica Windows-1252 (vecchi .m3u).
+fn parse_playlist_file(path: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let bytes = std::fs::read(path)?;
+    let text = match String::from_utf8(bytes.clone()) {
+        Ok(t) => t,
+        Err(_) => bytes.iter().map(|&b| b as char).collect(),
+    };
+    let base = path.parent().unwrap_or_else(|| Path::new(""));
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim().trim_start_matches('\u{feff}');
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let entry = PathBuf::from(line);
+        out.push(if entry.is_absolute() {
+            entry
+        } else {
+            base.join(entry)
+        });
+    }
+    Ok(out)
+}
+
+/// Espande file e cartelle (ricorsivo, ordinato) in brani audio, playlist
+/// da aprire e conteggio dei file non supportati.
+fn expand_paths(
+    paths: Vec<PathBuf>,
+    audio: &mut Vec<PathBuf>,
+    playlists: &mut Vec<PathBuf>,
+    unsupported: &mut usize,
+) {
+    fn walk(
+        path: PathBuf,
+        audio: &mut Vec<PathBuf>,
+        playlists: &mut Vec<PathBuf>,
+        unsupported: &mut usize,
+        visited: &mut std::collections::HashSet<PathBuf>,
+        depth: usize,
+    ) {
+        if depth > 16 {
+            return;
+        }
+        if path.is_dir() {
+            let key = path.canonicalize().unwrap_or_else(|_| path.clone());
+            if !visited.insert(key) {
+                return;
+            }
+            if let Ok(entries) = std::fs::read_dir(&path) {
+                let mut children: Vec<PathBuf> =
+                    entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+                children.sort();
+                for child in children {
+                    walk(child, audio, playlists, unsupported, visited, depth + 1);
+                }
+            }
+        } else if path.is_file() {
+            if is_playlist(&path) {
+                playlists.push(path);
+            } else if all_exts().contains(&ext_of(&path).as_str()) {
+                audio.push(path);
+            } else {
+                *unsupported += 1;
+            }
+        } else {
+            *unsupported += 1;
+        }
+    }
+    let mut visited = std::collections::HashSet::new();
+    for path in paths {
+        walk(path, audio, playlists, unsupported, &mut visited, 0);
+    }
 }
 
 /// Legge titolo, artista, durata e copertina dai tag. Se mancano, usa il nome file.
@@ -959,6 +1133,14 @@ impl Player {
         })
     }
 
+    fn stop(&mut self) {
+        if let Some(sink) = self.sink.take() {
+            sink.stop();
+        }
+        self.duration = None;
+        self.played = Duration::ZERO;
+    }
+
     fn set_volume(&mut self, volume: f32) {
         self.volume = volume;
         if let Some(sink) = &self.sink {
@@ -1184,8 +1366,9 @@ mod thumbnail {
         BITMAPINFOHEADER, DIB_RGB_COLORS, DT_CENTER, DT_END_ELLIPSIS, DT_SINGLELINE, DT_VCENTER,
         DT_WORDBREAK, HBITMAP, RGBQUAD, TRANSPARENT,
     };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallWindowProcW, SetWindowLongPtrW, GWLP_WNDPROC, WNDPROC,
+        CallWindowProcW, GetCursorPos, GetWindowRect, SetWindowLongPtrW, GWLP_WNDPROC, WNDPROC,
     };
 
     const WM_DWMSENDICONICTHUMBNAIL: u32 = 0x0323;
@@ -1198,6 +1381,31 @@ mod thumbnail {
 
     fn info_slot() -> &'static Mutex<(String, String, bool)> {
         INFO.get_or_init(|| Mutex::new(("Lettore Musicale CP".to_string(), String::new(), true)))
+    }
+
+    /// True se il pulsante sinistro è stato rilasciato con il cursore
+    /// dentro la finestra: usato come ripiego quando l'evento di rilascio
+    /// dei file trascinati non arriva a egui.
+    pub fn drop_released_inside() -> bool {
+        let hwnd_raw = HWND_RAW.load(Ordering::SeqCst);
+        if hwnd_raw == 0 {
+            return false;
+        }
+        unsafe {
+            if GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000 != 0 {
+                return false; // pulsante ancora premuto: trascinamento in corso
+            }
+            let mut cursor = windows::Win32::Foundation::POINT::default();
+            let mut rect = RECT::default();
+            let hwnd = HWND(hwnd_raw as *mut _);
+            if GetCursorPos(&mut cursor).is_err() || GetWindowRect(hwnd, &mut rect).is_err() {
+                return false;
+            }
+            cursor.x >= rect.left
+                && cursor.x < rect.right
+                && cursor.y >= rect.top
+                && cursor.y < rect.bottom
+        }
     }
 
     /// Aggiorna traccia/artista e fa ridisegnare l'anteprima da DWM.
@@ -1739,6 +1947,9 @@ struct App {
     angle: f32,
     last_frame: Instant,
     message: Option<String>,
+    message_error: bool,
+    hovered_prev: Vec<PathBuf>,
+    pending_playlist: Option<Vec<PathBuf>>,
     cover_tex: Option<egui::TextureHandle>,
     cover_for: Option<usize>,
     seek_drag: Option<f32>,
@@ -1778,6 +1989,9 @@ impl App {
             angle: 0.0,
             last_frame: Instant::now(),
             message: None,
+            message_error: false,
+            hovered_prev: Vec::new(),
+            pending_playlist: None,
             cover_tex: None,
             cover_for: None,
             seek_drag: None,
@@ -1807,31 +2021,64 @@ impl App {
         }
     }
 
+    fn set_message(&mut self, text: String, error: bool) {
+        self.message = Some(text);
+        self.message_error = error;
+    }
+
     fn open_from_args(&mut self) {
         let paths: Vec<PathBuf> = std::env::args_os()
             .skip(1)
             .map(PathBuf::from)
-            .filter(|p| p.is_file())
+            .filter(|p| p.is_file() || p.is_dir())
             .collect();
-        if paths.is_empty() {
-            return;
+        if !paths.is_empty() {
+            self.add_paths(paths);
         }
-        for p in paths {
-            self.tracks.push(read_track(p));
-        }
-        self.play_index(0);
     }
 
+    /// Aggiunge file/cartelle trascinati o scelti. Le playlist .m3u/.m3u8
+    /// vengono aperte (con conferma se sostituirebbero brani presenti).
     fn add_paths(&mut self, paths: Vec<PathBuf>) {
-        let exts = all_exts();
-        let before = self.tracks.len();
-        for path in paths {
-            if path.is_file() && exts.contains(&ext_of(&path).as_str()) {
-                self.tracks.push(read_track(path));
+        let mut audio = Vec::new();
+        let mut playlists = Vec::new();
+        let mut unsupported = 0usize;
+        expand_paths(paths, &mut audio, &mut playlists, &mut unsupported);
+
+        if !playlists.is_empty() {
+            let mut entries = Vec::new();
+            let mut failed = false;
+            for playlist in &playlists {
+                match parse_playlist_file(playlist) {
+                    Ok(mut list) => entries.append(&mut list),
+                    Err(_) => failed = true,
+                }
             }
+            if failed {
+                let t = self.tr();
+                self.set_message(t.err_playlist_open.to_string(), true);
+            }
+            if !entries.is_empty() {
+                self.request_open_playlist(entries);
+            } else if !failed {
+                let t = self.tr();
+                self.set_message(t.playlist_empty_file.to_string(), true);
+            }
+        }
+
+        let before = self.tracks.len();
+        for path in audio {
+            self.tracks.push(read_track(path));
         }
         if self.current.is_none() && self.tracks.len() > before {
             self.play_index(before);
+        }
+        if unsupported > 0 {
+            let t = self.tr();
+            self.set_message(
+                t.unsupported_ignored.replace("{n}", &unsupported.to_string()),
+                true,
+            );
         }
     }
 
@@ -1839,9 +2086,112 @@ impl App {
         let exts = all_exts();
         if let Some(paths) = rfd::FileDialog::new()
             .add_filter(self.tr().audio_filter, &exts[..])
+            .add_filter(self.tr().playlist_filter, PLAYLIST_EXTS)
             .pick_files()
         {
             self.add_paths(paths);
+        }
+    }
+
+    /// Apre i brani di una playlist: subito se la playlist corrente è vuota,
+    /// altrimenti chiede se sostituire o aggiungere.
+    fn request_open_playlist(&mut self, entries: Vec<PathBuf>) {
+        if self.tracks.is_empty() {
+            self.open_playlist_entries(entries, true);
+        } else {
+            self.pending_playlist = Some(entries);
+        }
+    }
+
+    fn open_playlist_entries(&mut self, entries: Vec<PathBuf>, replace: bool) {
+        let mut audio = Vec::new();
+        let mut nested = Vec::new();
+        let mut unsupported = 0usize;
+        expand_paths(entries, &mut audio, &mut nested, &mut unsupported);
+        // Playlist dentro playlist: un solo livello, senza cicli infiniti.
+        for playlist in nested {
+            if let Ok(list) = parse_playlist_file(&playlist) {
+                let mut more = Vec::new();
+                let mut ignored = Vec::new();
+                expand_paths(list, &mut more, &mut ignored, &mut unsupported);
+                audio.extend(more);
+            }
+        }
+        if audio.is_empty() {
+            let t = self.tr();
+            self.set_message(t.playlist_empty_file.to_string(), true);
+            return;
+        }
+        if replace {
+            self.clear_playlist();
+        }
+        let before = self.tracks.len();
+        for path in audio {
+            self.tracks.push(read_track(path));
+        }
+        if replace || self.current.is_none() {
+            self.play_index(before);
+        }
+        if unsupported > 0 {
+            let t = self.tr();
+            self.set_message(
+                t.unsupported_ignored.replace("{n}", &unsupported.to_string()),
+                true,
+            );
+        }
+    }
+
+    fn open_playlist_dialog(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter(self.tr().playlist_filter, PLAYLIST_EXTS)
+            .pick_file()
+        {
+            match parse_playlist_file(&path) {
+                Ok(entries) if !entries.is_empty() => self.request_open_playlist(entries),
+                Ok(_) => {
+                    let t = self.tr();
+                    self.set_message(t.playlist_empty_file.to_string(), true);
+                }
+                Err(e) => {
+                    let t = self.tr();
+                    self.set_message(format!("{}: {e}", t.err_playlist_open), true);
+                }
+            }
+        }
+    }
+
+    fn save_playlist_dialog(&mut self) {
+        if self.tracks.is_empty() {
+            return;
+        }
+        if let Some(mut path) = rfd::FileDialog::new()
+            .add_filter(self.tr().playlist_filter, PLAYLIST_EXTS)
+            .set_file_name("playlist.m3u8")
+            .save_file()
+        {
+            if path.extension().is_none() {
+                path.set_extension("m3u8");
+            }
+            match write_playlist_file(&path, &self.tracks) {
+                Ok(()) => {
+                    let t = self.tr();
+                    self.set_message(t.playlist_saved.to_string(), false);
+                }
+                Err(e) => {
+                    let t = self.tr();
+                    self.set_message(format!("{}: {e}", t.err_playlist_save), true);
+                }
+            }
+        }
+    }
+
+    fn clear_playlist(&mut self) {
+        self.tracks.clear();
+        self.current = None;
+        self.cover_for = None;
+        self.cover_tex = None;
+        if let Some(player) = self.player.as_mut() {
+            player.stop();
         }
     }
 
@@ -1861,7 +2211,8 @@ impl App {
             Ok(()) => self.message = None,
             Err(e) => {
                 let path = self.tracks[index].path.clone();
-                self.message = Some(self.error_text(e, Some(&path)));
+                let text = self.error_text(e, Some(&path));
+                self.set_message(text, true);
             }
         }
     }
@@ -1883,7 +2234,8 @@ impl App {
         };
         if let Err(e) = result {
             let path = self.tracks[idx].path.clone();
-            self.message = Some(self.error_text(e, Some(&path)));
+            let text = self.error_text(e, Some(&path));
+            self.set_message(text, true);
         }
     }
 
@@ -2168,18 +2520,43 @@ impl eframe::App for App {
             thumbnail::set_info(title, artist, dark);
         }
 
-        // Trascina e rilascia file audio sulla finestra.
-        let dropped: Vec<PathBuf> = ctx.input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .filter_map(|f| f.path.clone())
-                .collect()
+        // Trascina e rilascia file audio, cartelle o playlist sulla finestra.
+        let (dropped, hovered_paths): (Vec<PathBuf>, Vec<PathBuf>) = ctx.input(|i| {
+            (
+                i.raw
+                    .dropped_files
+                    .iter()
+                    .filter_map(|f| f.path.clone())
+                    .collect(),
+                i.raw
+                    .hovered_files
+                    .iter()
+                    .filter_map(|f| f.path.clone())
+                    .collect(),
+            )
         });
+        // Ripiego Windows: a volte l'evento di rilascio di egui/winit non
+        // arriva (l'overlay compare ma i brani non vengono aggiunti). Se i
+        // file in hover spariscono con il pulsante rilasciato e il cursore
+        // ancora dentro la finestra, era un rilascio: usiamo quei percorsi.
+        // Se invece il trascinamento esce dalla finestra, il cursore è fuori
+        // o il pulsante è ancora premuto, e non aggiungiamo niente.
+        #[cfg(windows)]
+        let mut dropped = dropped;
+        #[cfg(windows)]
+        if dropped.is_empty()
+            && hovered_paths.is_empty()
+            && !self.hovered_prev.is_empty()
+            && thumbnail::drop_released_inside()
+        {
+            dropped = std::mem::take(&mut self.hovered_prev);
+        }
+        self.hovered_prev = hovered_paths.clone();
         if !dropped.is_empty() {
+            self.hovered_prev.clear();
             self.add_paths(dropped);
         }
-        let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
+        let hovering = !hovered_paths.is_empty();
 
         if self.cover_for != self.current {
             self.cover_for = self.current;
@@ -2238,6 +2615,20 @@ impl eframe::App for App {
                             self.add_files();
                             ui.close_menu();
                         }
+                        if ui.button(self.tr().open_playlist).clicked() {
+                            self.open_playlist_dialog();
+                            ui.close_menu();
+                        }
+                        if ui
+                            .add_enabled(
+                                !self.tracks.is_empty(),
+                                egui::Button::new(self.tr().save_playlist),
+                            )
+                            .clicked()
+                        {
+                            self.save_playlist_dialog();
+                            ui.close_menu();
+                        }
                     });
                     if ui.button(self.tr().menu_settings).clicked() {
                         self.show_settings = true;
@@ -2287,6 +2678,35 @@ impl eframe::App for App {
                                 .small()
                                 .color(muted(dark)),
                             );
+                        }
+                    });
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .small_button(self.tr().open_playlist)
+                            .on_hover_text(self.tr().open_playlist)
+                            .clicked()
+                        {
+                            self.open_playlist_dialog();
+                        }
+                        if ui
+                            .add_enabled(
+                                !self.tracks.is_empty(),
+                                egui::Button::new(self.tr().save_playlist).small(),
+                            )
+                            .on_hover_text(self.tr().save_playlist)
+                            .clicked()
+                        {
+                            self.save_playlist_dialog();
+                        }
+                        if ui
+                            .add_enabled(
+                                !self.tracks.is_empty(),
+                                egui::Button::new(self.tr().clear_playlist).small(),
+                            )
+                            .clicked()
+                        {
+                            self.clear_playlist();
                         }
                     });
                     ui.add_space(6.0);
@@ -2484,7 +2904,8 @@ impl eframe::App for App {
 
                 ui.add_space(4.0);
                 if let Some(msg) = &self.message {
-                    ui.colored_label(ERROR, msg);
+                    let color = if self.message_error { ERROR } else { ACCENT };
+                    ui.colored_label(color, msg);
                 }
                 if let Some(err) = self.init_error {
                     ui.colored_label(ERROR, self.error_text(err, None));
@@ -2597,6 +3018,44 @@ impl eframe::App for App {
             self.show_info = open;
         }
 
+        // Conferma apertura playlist sopra brani già presenti.
+        if self.pending_playlist.is_some() {
+            let t = self.tr();
+            let mut action: Option<Option<bool>> = None; // Some(Some(replace)) / Some(None)=annulla
+            let open = modal(
+                ctx,
+                "apri-playlist",
+                t.replace_playlist_title,
+                360.0,
+                dark,
+                |ui| {
+                    ui.label(t.replace_playlist_body);
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(t.replace_button).clicked() {
+                            action = Some(Some(true));
+                        }
+                        if ui.button(t.append_button).clicked() {
+                            action = Some(Some(false));
+                        }
+                        if ui.button(t.cancel_button).clicked() {
+                            action = Some(None);
+                        }
+                    });
+                },
+            );
+            if !open {
+                action = Some(None);
+            }
+            if let Some(action) = action {
+                if let Some(entries) = self.pending_playlist.take() {
+                    if let Some(replace) = action {
+                        self.open_playlist_entries(entries, replace);
+                    }
+                }
+            }
+        }
+
         // Velo durante il trascinamento di file sulla finestra.
         if hovering {
             let screen = ctx.screen_rect();
@@ -2662,7 +3121,8 @@ fn main() -> eframe::Result<()> {
             .with_title(Lang::It.tr().window_title)
             .with_icon(disc_icon(256))
             .with_inner_size([620.0, 560.0])
-            .with_min_inner_size([440.0, 460.0]),
+            .with_min_inner_size([440.0, 460.0])
+            .with_drag_and_drop(true),
         ..Default::default()
     };
     eframe::run_native(
@@ -2670,4 +3130,73 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| Ok(Box::new(App::new(cc)))),
     )
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "lettore-musicale-cp-test-{}-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn fake_track(path: PathBuf, title: &str, artist: Option<&str>) -> Track {
+        Track {
+            path,
+            title: title.to_string(),
+            artist: artist.map(str::to_string),
+            duration: Some(Duration::from_secs(125)),
+            cover: None,
+        }
+    }
+
+    #[test]
+    fn playlist_round_trip_relative_and_absolute() {
+        let dir = temp_dir("roundtrip");
+        let music = dir.join("musica");
+        std::fs::create_dir_all(&music).unwrap();
+        let a = music.join("primo brano.mp3");
+        let b = dir.join("altro.flac");
+        std::fs::write(&a, b"x").unwrap();
+        std::fs::write(&b, b"x").unwrap();
+        let playlist = dir.join("lista.m3u8");
+        let tracks = vec![
+            fake_track(a.clone(), "Primo", Some("Artista")),
+            fake_track(b.clone(), "Altro", None),
+        ];
+        write_playlist_file(&playlist, &tracks).unwrap();
+        let text = std::fs::read_to_string(&playlist).unwrap();
+        assert!(text.starts_with("#EXTM3U\n"));
+        assert!(text.contains("#EXTINF:125,Artista - Primo"));
+        assert!(text.contains("musica"));
+        let parsed = parse_playlist_file(&playlist).unwrap();
+        assert_eq!(parsed, vec![a, b]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn expand_folder_playlist_and_unsupported() {
+        let dir = temp_dir("expand");
+        std::fs::write(dir.join("a.mp3"), b"x").unwrap();
+        std::fs::write(dir.join("b.txt"), b"x").unwrap();
+        std::fs::write(dir.join("lista.m3u"), b"#EXTM3U\n").unwrap();
+        let sub = dir.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("c.opus"), b"x").unwrap();
+        let mut audio = Vec::new();
+        let mut playlists = Vec::new();
+        let mut unsupported = 0;
+        expand_paths(vec![dir.clone()], &mut audio, &mut playlists, &mut unsupported);
+        assert_eq!(audio.len(), 2);
+        assert_eq!(playlists.len(), 1);
+        assert_eq!(unsupported, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

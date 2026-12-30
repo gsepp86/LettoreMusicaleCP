@@ -1,6 +1,6 @@
 ; Inno Setup 6 - https://jrsoftware.org/isinfo.php
 #define AppName "Lettore Musicale CP"
-#define AppVer "2.1.0"
+#define AppVer "2.1.1"
 #define Exe "LettoreMusicaleCP.exe"
 
 [Setup]
@@ -41,6 +41,8 @@ italian.LaunchApp=Avvia {#AppName}
 english.LaunchApp=Launch {#AppName}
 italian.AudioFile=File audio
 english.AudioFile=Audio file
+italian.PlaylistFile=Playlist musicale
+english.PlaylistFile=Music playlist
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -48,6 +50,9 @@ Name: "audioassoc"; Description: "{cm:AudioAssoc}"; GroupDescription: "{cm:Assoc
 
 [Files]
 Source: "..\target\x86_64-pc-windows-msvc\release\lettore-musicale.exe"; DestDir: "{app}"; DestName: "{#Exe}"; Flags: ignoreversion
+; Icona dei file audio/playlist: foglio con disco, distinta dall'icona dell'app.
+; Generata da build.rs in target\ durante cargo build (copia in assets\file-audio.ico).
+Source: "..\target\file-audio.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#Exe}"
@@ -56,7 +61,7 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#Exe}"; Tasks: desktopicon
 [Registry]
 ; Voce "Apri con" per i formati audio supportati: non cambia il programma predefinito.
 Root: HKA; Subkey: "Software\Classes\LettoreMusicaleCP.audio"; ValueType: string; ValueData: "{cm:AudioFile}"; Flags: uninsdeletekey; Tasks: audioassoc
-Root: HKA; Subkey: "Software\Classes\LettoreMusicaleCP.audio\DefaultIcon"; ValueType: string; ValueData: "{app}\{#Exe},0"; Tasks: audioassoc
+Root: HKA; Subkey: "Software\Classes\LettoreMusicaleCP.audio\DefaultIcon"; ValueType: string; ValueData: "{app}\file-audio.ico,0"; Tasks: audioassoc
 Root: HKA; Subkey: "Software\Classes\LettoreMusicaleCP.audio\shell\open\command"; ValueType: string; ValueData: """{app}\{#Exe}"" ""%1"""; Tasks: audioassoc
 Root: HKA; Subkey: "Software\Classes\.mp3\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
 Root: HKA; Subkey: "Software\Classes\.flac\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
@@ -74,6 +79,13 @@ Root: HKA; Subkey: "Software\Classes\.caf\OpenWithProgids"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\.mka\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
 Root: HKA; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
 Root: HKA; Subkey: "Software\Classes\.mp4\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
+
+; Playlist M3U/M3U8: stessa icona file, voce "Apri con", predefinito invariato.
+Root: HKA; Subkey: "Software\Classes\LettoreMusicaleCP.playlist"; ValueType: string; ValueData: "{cm:PlaylistFile}"; Flags: uninsdeletekey; Tasks: audioassoc
+Root: HKA; Subkey: "Software\Classes\LettoreMusicaleCP.playlist\DefaultIcon"; ValueType: string; ValueData: "{app}\file-audio.ico,0"; Tasks: audioassoc
+Root: HKA; Subkey: "Software\Classes\LettoreMusicaleCP.playlist\shell\open\command"; ValueType: string; ValueData: """{app}\{#Exe}"" ""%1"""; Tasks: audioassoc
+Root: HKA; Subkey: "Software\Classes\.m3u8\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.playlist"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
+Root: HKA; Subkey: "Software\Classes\.m3u\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.playlist"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
 
 [Run]
 Filename: "{app}\{#Exe}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
