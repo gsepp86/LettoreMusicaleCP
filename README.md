@@ -1,4 +1,4 @@
-# Lettore musicale CP 2.0
+# Lettore musicale CP 2.0.1
 
 🇬🇧 [English version](README.en.md)
 
@@ -15,6 +15,12 @@ Se vuoi sostenere il mio lavoro, premi il pulsante qui sotto per donare una somm
 <a href="https://paypal.me/PeppeCP"><img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal&style=for-the-badge" alt="Donate via PayPal" width="220"></a>
 
 Repository: https://github.com/gsepp86/LettoreMusicaleCP
+
+## Novità della versione 2.0.1
+
+- **Installer Windows**: `LettoreMusicaleCP_Setup_2.0.1.exe` nella pagina delle release, con icona nel menu Start, icona sul Desktop facoltativa e voce "Apri con" per i file audio facoltativa (senza cambiare il programma predefinito)
+- **Niente più errore `VCRUNTIME140.dll` mancante** sui PC puliti: il runtime Microsoft è incluso nell'eseguibile
+- Resta disponibile la versione portatile a singolo file
 
 ## Novità della versione 2.0
 
@@ -44,7 +50,7 @@ Legge la maggior parte dei formati più diffusi:
 - **Diretti**: MP3, FLAC, WAV, OGG, M4A/AAC, AIFF
 - **Tramite ffmpeg**: Opus e WMA
 
-Per Opus e WMA serve `ffmpeg.exe`. Se usi l'installer, metti `ffmpeg.exe` nella cartella del progetto prima di compilarlo, oppure accanto al programma installato, oppure nel PATH di Windows.
+Per Opus e WMA serve `ffmpeg.exe` accanto al programma installato (o accanto all'eseguibile portatile), oppure nel PATH di Windows.
 
 ## Uso
 
@@ -58,7 +64,7 @@ Per Opus e WMA serve `ffmpeg.exe`. Se usi l'installer, metti `ffmpeg.exe` nella 
 
 ## Installazione
 
-Scarica `LettoreMusicaleCP-2.0.0.exe` dalla pagina delle release (versione 2.0.0) o dalla sezione Actions del repository, ed eseguilo: è un singolo file eseguibile, non serve installare altro.
+Scarica `LettoreMusicaleCP_Setup_2.0.1.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start. In alternativa, `LettoreMusicaleCP-2.0.1.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro.
 
 ## Compilazione dal sorgente
 
@@ -68,12 +74,11 @@ Serve Rust con la toolchain MSVC, disponibile su [rustup.rs](https://rustup.rs).
 cargo build --release
 ```
 
-L'eseguibile si trova in `target\release\lettore-musicale.exe`.
+L'eseguibile si trova in `target\release\lettore-musicale.exe`. L'installer si crea con Inno Setup 6 compilando `installer\installer.iss` dopo la build per `x86_64-pc-windows-msvc`.
 
 ## Tecnologia
 
 Scritto in Rust con [egui](https://github.com/emilk/egui) per l'interfaccia, [rodio](https://github.com/RustAudio/rodio) per la riproduzione, [lofty](https://github.com/Serial-ATA/lofty-rs) per i tag e [rfd](https://github.com/PolyMeilex/rfd) per la finestra di apertura file.
-
 
 ## Licenza
 

@@ -17,7 +17,7 @@ Modern, no-frills music player for Windows: a vinyl record spins while music pla
 
 ## Download
 
-Download the latest version from the [Releases](https://github.com/gsepp86/LettoreMusicaleCP/releases) page of this repository, if available. For build instructions, see the [Italian README](README.md).
+Download **`LettoreMusicaleCP_Setup_2.0.1.exe`** (Windows installer) from the [Releases](https://github.com/gsepp86/LettoreMusicaleCP/releases) page of this repository and run it. A portable single-file version, `LettoreMusicaleCP-2.0.1.exe`, is available there too. For build instructions, see the [Italian README](README.md).
 
 ## Support the project
 
