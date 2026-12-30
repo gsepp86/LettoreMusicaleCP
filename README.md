@@ -1,4 +1,4 @@
-# Lettore musicale CP 2.1.1
+# Lettore musicale CP 2.1.2
 
 🇬🇧 [English version](README.en.md)
 
@@ -15,6 +15,11 @@ Se vuoi sostenere il mio lavoro, premi il pulsante qui sotto per donare una somm
 <a href="https://paypal.me/PeppeCP"><img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal&style=for-the-badge" alt="Donate via PayPal" width="220"></a>
 
 Repository: https://github.com/gsepp86/LettoreMusicaleCP
+
+## Novità della versione 2.1.2
+
+- **Compare in App predefinite di Windows 11**: l'installer registra il programma per tutte le estensioni audio e playlist supportate, così si può scegliere in **Impostazioni → App → App predefinite → Lettore Musicale CP** (il predefinito non viene cambiato da solo: lo decidi tu)
+- **File aperto mentre il programma è già in esecuzione**: niente seconda finestra; il programma viene in primo piano e chiede se **aggiungere il file alla playlist attuale** o **aprire una nuova playlist**
 
 ## Novità della versione 2.1.1
 
@@ -34,7 +39,7 @@ Repository: https://github.com/gsepp86/LettoreMusicaleCP
 
 ## Novità della versione 2.0.1
 
-- **Installer Windows**: `LettoreMusicaleCP_Setup_2.1.1.exe` nella pagina delle release, con icona nel menu Start, icona sul Desktop facoltativa e voce "Apri con" per i file audio facoltativa (senza cambiare il programma predefinito)
+- **Installer Windows**: nella pagina delle release, con icona nel menu Start e icona sul Desktop facoltativa (senza cambiare il programma predefinito)
 - **Niente più errore `VCRUNTIME140.dll` mancante** sui PC puliti: il runtime Microsoft è incluso nell'eseguibile
 - Resta disponibile la versione portatile a singolo file
 
@@ -81,7 +86,16 @@ Non serve installare codec o programmi aggiuntivi. Se `ffmpeg.exe` è presente a
 
 ## Installazione
 
-Scarica `LettoreMusicaleCP_Setup_2.1.1.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start. In alternativa, `LettoreMusicaleCP-2.1.1.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro.
+Scarica `LettoreMusicaleCP_Setup_2.1.2.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.1.2.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
+
+### Impostarlo come programma predefinito su Windows 11
+
+1. Installa il programma con l'installer qui sopra
+2. Apri **Impostazioni → App → App predefinite**
+3. Cerca **Lettore Musicale CP** e aprilo
+4. Per ogni estensione che vuoi (per esempio `.mp3`, `.flac`, `.opus`, `.wma`, `.m3u8`) scegli Lettore Musicale CP
+
+Da quel momento il doppio clic su quei file li apre con Lettore Musicale CP. Se il programma è già aperto, ti chiede se aggiungere il file alla playlist attuale o aprire una nuova playlist.
 
 ## Compilazione dal sorgente
 

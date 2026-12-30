@@ -1,4 +1,4 @@
-// Lettore Musicale CP 2.1.1: disco in vinile, playlist, tag e copertine.
+// Lettore Musicale CP 2.1.2: disco in vinile, playlist, tag e copertine.
 // Formati: MP3, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, AIFF, CAF, MP2,
 // MKA/WebM/MP4 (audio) diretti; WMA tramite Media Foundation di Windows.
 // ffmpeg resta solo un ripiego facoltativo, mai obbligatorio.
@@ -20,7 +20,8 @@ use std::time::{Duration, Instant};
 
 /// Formati letti direttamente da rodio (Symphonia): include ALAC in M4A.
 const NATIVE_EXTS: &[&str] = &[
-    "mp3", "mp2", "flac", "wav", "wave", "ogg", "oga", "m4a", "aac", "aif", "aiff", "caf",
+    "mp3", "mp2", "flac", "wav", "wave", "ogg", "oga", "m4a", "aac", "alac", "aif", "aiff",
+    "caf",
     "mka", "webm", "mp4",
 ];
 /// Opus: decoder Rust puro + demux Ogg, niente ffmpeg e niente DLL.
@@ -53,7 +54,7 @@ const ACCENT: Color32 = Color32::from_rgb(58, 140, 235);
 const ACCENT_DEEP: Color32 = Color32::from_rgb(38, 106, 189);
 const PAYPAL: Color32 = Color32::from_rgb(0, 112, 186);
 const ERROR: Color32 = Color32::from_rgb(214, 82, 82);
-const VERSION: &str = "2.1.1";
+const VERSION: &str = "2.1.2";
 const HOMEPAGE: &str = "https://github.com/gsepp86/LettoreMusicaleCP";
 const RELEASES_URL: &str = "https://github.com/gsepp86/LettoreMusicaleCP/releases/latest";
 const UPDATE_API: &str =
@@ -128,6 +129,8 @@ struct Tr {
     playlist_empty_file: &'static str,
     replace_playlist_title: &'static str,
     replace_playlist_body: &'static str,
+    external_open_title: &'static str,
+    external_open_body: &'static str,
     replace_button: &'static str,
     append_button: &'static str,
     cancel_button: &'static str,
@@ -191,9 +194,11 @@ const TR_IT: Tr = Tr {
     err_playlist_open: "Impossibile aprire la playlist",
     playlist_empty_file: "La playlist non contiene brani leggibili.",
     replace_playlist_title: "Apri playlist",
-    replace_playlist_body: "La playlist corrente verrà sostituita. Puoi anche aggiungere i brani a quelli già presenti.",
-    replace_button: "Sostituisci",
-    append_button: "Aggiungi",
+    replace_playlist_body: "Vuoi aggiungere i brani alla playlist attuale o aprire una nuova playlist?",
+    external_open_title: "File aperto",
+    external_open_body: "Il programma è già in esecuzione. Vuoi aggiungere il file alla playlist attuale o aprire una nuova playlist?",
+    replace_button: "Nuova playlist",
+    append_button: "Aggiungi alla playlist attuale",
     cancel_button: "Annulla",
     unsupported_ignored: "{n} file non supportati ignorati.",
 };
@@ -255,9 +260,11 @@ const TR_EN: Tr = Tr {
     err_playlist_open: "Could not open the playlist",
     playlist_empty_file: "The playlist contains no readable tracks.",
     replace_playlist_title: "Open playlist",
-    replace_playlist_body: "The current playlist will be replaced. You can also add the tracks to the existing ones.",
-    replace_button: "Replace",
-    append_button: "Add",
+    replace_playlist_body: "Add the tracks to the current playlist, or open a new playlist?",
+    external_open_title: "File opened",
+    external_open_body: "The program is already running. Add the file to the current playlist, or open a new playlist?",
+    replace_button: "New playlist",
+    append_button: "Add to current playlist",
     cancel_button: "Cancel",
     unsupported_ignored: "{n} unsupported files ignored.",
 };
@@ -1355,7 +1362,13 @@ mod thumbnail {
     use std::sync::atomic::{AtomicIsize, Ordering};
     use std::sync::{Mutex, OnceLock};
     use windows::core::HSTRING;
-    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use std::path::PathBuf;
+    use windows::Win32::Foundation::{
+        CloseHandle, GetLastError, COLORREF, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, RECT,
+        WPARAM,
+    };
+    use windows::Win32::System::DataExchange::COPYDATASTRUCT;
+    use windows::Win32::System::Threading::CreateMutexW;
     use windows::Win32::Graphics::Dwm::{
         DwmInvalidateIconicBitmaps, DwmSetIconicLivePreviewBitmap, DwmSetIconicThumbnail,
         DwmSetWindowAttribute, DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_HAS_ICONIC_BITMAP,
@@ -1368,7 +1381,9 @@ mod thumbnail {
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallWindowProcW, GetCursorPos, GetWindowRect, SetWindowLongPtrW, GWLP_WNDPROC, WNDPROC,
+        CallWindowProcW, FindWindowW, GetCursorPos, GetWindowRect, SendMessageW,
+        SetForegroundWindow, SetWindowLongPtrW, ShowWindow, GWLP_WNDPROC, SW_RESTORE,
+        WM_COPYDATA, WNDPROC,
     };
 
     const WM_DWMSENDICONICTHUMBNAIL: u32 = 0x0323;
@@ -1378,6 +1393,112 @@ mod thumbnail {
     static INFO: OnceLock<Mutex<(String, String, bool)>> = OnceLock::new();
     static OLD_PROC: AtomicIsize = AtomicIsize::new(0);
     static HWND_RAW: AtomicIsize = AtomicIsize::new(0);
+    /// File inoltrati da una seconda istanza (doppio clic / Apri con
+    /// mentre il programma è già in esecuzione), in attesa nell'interfaccia.
+    static INCOMING: OnceLock<Mutex<Vec<Vec<PathBuf>>>> = OnceLock::new();
+    /// Firma dei messaggi WM_COPYDATA di inoltro file.
+    const COPYDATA_MAGIC: usize = 0x4C4D4350; // "LMCP"
+
+    fn incoming_slot() -> &'static Mutex<Vec<Vec<PathBuf>>> {
+        INCOMING.get_or_init(|| Mutex::new(Vec::new()))
+    }
+
+    /// Percorsi arrivati da altre istanze, da gestire nell'interfaccia.
+    pub fn take_incoming() -> Vec<Vec<PathBuf>> {
+        incoming_slot()
+            .lock()
+            .map(|mut q| std::mem::take(&mut *q))
+            .unwrap_or_default()
+    }
+
+    /// Codifica i percorsi per WM_COPYDATA: UTF-16, separati da NUL,
+    /// con NUL finale. Funzione pura, coperta da test.
+    pub fn encode_paths(paths: &[PathBuf]) -> Vec<u16> {
+        let mut out = Vec::new();
+        for path in paths {
+            out.extend(path.to_string_lossy().encode_utf16());
+            out.push(0);
+        }
+        out.push(0);
+        out
+    }
+
+    /// Decodifica i percorsi ricevuti con WM_COPYDATA.
+    pub fn decode_paths(data: &[u16]) -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        let mut start = 0usize;
+        for (i, unit) in data.iter().enumerate() {
+            if *unit == 0 {
+                if i > start {
+                    paths.push(PathBuf::from(String::from_utf16_lossy(&data[start..i])));
+                }
+                start = i + 1;
+            }
+        }
+        paths
+    }
+
+    /// True se siamo la prima istanza (mutex nominato). L'handle resta
+    /// aperto per tutta la vita del processo, di proposito.
+    pub fn claim_single_instance() -> bool {
+        unsafe {
+            match CreateMutexW(None, false, &HSTRING::from("LettoreMusicaleCP.SingleInstance")) {
+                Ok(handle) => {
+                    if GetLastError() == ERROR_ALREADY_EXISTS {
+                        let _ = CloseHandle(handle);
+                        false
+                    } else {
+                        true
+                    }
+                }
+                // Se il mutex non si crea, meglio partire che non partire.
+                Err(_) => true,
+            }
+        }
+    }
+
+    /// Inoltra i file all'istanza già in esecuzione e la porta in primo
+    /// piano. False se la finestra non si trova (istanza appena partita
+    /// o già chiusa): in quel caso il chiamante parte normalmente.
+    pub fn forward_to_existing(paths: &[PathBuf]) -> bool {
+        unsafe {
+            let mut hwnd = None;
+            for _ in 0..40 {
+                for title in ["Lettore musicale CP", "Music Player CP"] {
+                    if let Ok(found) = FindWindowW(None, &HSTRING::from(title)) {
+                        if !found.is_invalid() {
+                            hwnd = Some(found);
+                            break;
+                        }
+                    }
+                }
+                if hwnd.is_some() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            let Some(hwnd) = hwnd else {
+                return false;
+            };
+            if !paths.is_empty() {
+                let mut data = encode_paths(paths);
+                let cds = COPYDATASTRUCT {
+                    dwData: COPYDATA_MAGIC,
+                    cbData: (data.len() * 2) as u32,
+                    lpData: data.as_mut_ptr() as *mut core::ffi::c_void,
+                };
+                SendMessageW(
+                    hwnd,
+                    WM_COPYDATA,
+                    WPARAM(0),
+                    LPARAM(&cds as *const COPYDATASTRUCT as isize),
+                );
+            }
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+            let _ = SetForegroundWindow(hwnd);
+            true
+        }
+    }
 
     fn info_slot() -> &'static Mutex<(String, String, bool)> {
         INFO.get_or_init(|| Mutex::new(("Lettore Musicale CP".to_string(), String::new(), true)))
@@ -1586,6 +1707,24 @@ mod thumbnail {
                     let _ = DeleteObject(bitmap);
                 }
                 LRESULT(0)
+            }
+            WM_COPYDATA => {
+                // File inoltrati da una seconda istanza: accodali per
+                // l'interfaccia, che chiederà aggiungi o nuova playlist.
+                let cds = &*(lparam.0 as *const COPYDATASTRUCT);
+                if cds.dwData == COPYDATA_MAGIC && !cds.lpData.is_null() && cds.cbData >= 2 {
+                    let units = std::slice::from_raw_parts(
+                        cds.lpData as *const u16,
+                        (cds.cbData / 2) as usize,
+                    );
+                    let paths = decode_paths(units);
+                    if !paths.is_empty() {
+                        if let Ok(mut queue) = incoming_slot().lock() {
+                            queue.push(paths);
+                        }
+                    }
+                }
+                LRESULT(1)
             }
             _ => {
                 let old = OLD_PROC.load(Ordering::SeqCst);
@@ -1935,6 +2074,16 @@ fn seek_bar(
 // Interfaccia
 // ---------------------------------------------------------------------------
 
+/// Brani in attesa di scelta (aggiungi / nuova playlist / annulla):
+/// da playlist trascinata/aperta o da file aperto mentre il programma
+/// è già in esecuzione (seconda istanza inoltrata alla prima).
+struct PendingOpen {
+    audio: Vec<PathBuf>,
+    playlist_entries: Vec<PathBuf>,
+    unsupported: usize,
+    external: bool,
+}
+
 struct App {
     player: Option<Player>,
     init_error: Option<PlayerError>,
@@ -1949,7 +2098,7 @@ struct App {
     message: Option<String>,
     message_error: bool,
     hovered_prev: Vec<PathBuf>,
-    pending_playlist: Option<Vec<PathBuf>>,
+    pending_open: Option<PendingOpen>,
     cover_tex: Option<egui::TextureHandle>,
     cover_for: Option<usize>,
     seek_drag: Option<f32>,
@@ -1991,7 +2140,7 @@ impl App {
             message: None,
             message_error: false,
             hovered_prev: Vec::new(),
-            pending_playlist: None,
+            pending_open: None,
             cover_tex: None,
             cover_for: None,
             seek_drag: None,
@@ -2059,7 +2208,12 @@ impl App {
                 self.set_message(t.err_playlist_open.to_string(), true);
             }
             if !entries.is_empty() {
-                self.request_open_playlist(entries);
+                self.request_open(PendingOpen {
+                    audio: Vec::new(),
+                    playlist_entries: entries,
+                    unsupported: 0,
+                    external: false,
+                });
             } else if !failed {
                 let t = self.tr();
                 self.set_message(t.playlist_empty_file.to_string(), true);
@@ -2093,29 +2247,77 @@ impl App {
         }
     }
 
-    /// Apre i brani di una playlist: subito se la playlist corrente è vuota,
-    /// altrimenti chiede se sostituire o aggiungere.
-    fn request_open_playlist(&mut self, entries: Vec<PathBuf>) {
+    /// Chiede aggiungi/nuova playlist se ci sono già brani, altrimenti
+    /// apre subito. Vale per playlist e per file aperti da Esplora file
+    /// mentre il programma è già in esecuzione.
+    fn request_open(&mut self, pending: PendingOpen) {
         if self.tracks.is_empty() {
-            self.open_playlist_entries(entries, true);
+            self.apply_pending_open(pending, true);
         } else {
-            self.pending_playlist = Some(entries);
+            self.pending_open = Some(pending);
         }
     }
 
-    fn open_playlist_entries(&mut self, entries: Vec<PathBuf>, replace: bool) {
+    /// File arrivati dalla seconda istanza (doppio clic / Apri con mentre
+    /// il programma è già aperto): stessa scelta aggiungi/nuova playlist.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn request_external_open(&mut self, paths: Vec<PathBuf>) {
         let mut audio = Vec::new();
-        let mut nested = Vec::new();
+        let mut playlists = Vec::new();
         let mut unsupported = 0usize;
-        expand_paths(entries, &mut audio, &mut nested, &mut unsupported);
-        // Playlist dentro playlist: un solo livello, senza cicli infiniti.
-        for playlist in nested {
-            if let Ok(list) = parse_playlist_file(&playlist) {
-                let mut more = Vec::new();
-                let mut ignored = Vec::new();
-                expand_paths(list, &mut more, &mut ignored, &mut unsupported);
-                audio.extend(more);
+        expand_paths(paths, &mut audio, &mut playlists, &mut unsupported);
+        let mut entries = Vec::new();
+        let mut failed = false;
+        for playlist in &playlists {
+            match parse_playlist_file(playlist) {
+                Ok(mut list) => entries.append(&mut list),
+                Err(_) => failed = true,
             }
+        }
+        if audio.is_empty() && entries.is_empty() {
+            let t = self.tr();
+            if failed {
+                self.set_message(t.err_playlist_open.to_string(), true);
+            } else if unsupported > 0 {
+                self.set_message(
+                    t.unsupported_ignored.replace("{n}", &unsupported.to_string()),
+                    true,
+                );
+            } else if !playlists.is_empty() {
+                self.set_message(t.playlist_empty_file.to_string(), true);
+            }
+            return;
+        }
+        self.request_open(PendingOpen {
+            audio,
+            playlist_entries: entries,
+            unsupported,
+            external: true,
+        });
+    }
+
+    fn apply_pending_open(&mut self, pending: PendingOpen, replace: bool) {
+        let mut audio = pending.audio;
+        let mut unsupported = pending.unsupported;
+        if !pending.playlist_entries.is_empty() {
+            let mut more = Vec::new();
+            let mut nested = Vec::new();
+            expand_paths(
+                pending.playlist_entries,
+                &mut more,
+                &mut nested,
+                &mut unsupported,
+            );
+            // Playlist dentro playlist: un solo livello, senza cicli infiniti.
+            for playlist in nested {
+                if let Ok(list) = parse_playlist_file(&playlist) {
+                    let mut inner = Vec::new();
+                    let mut ignored = Vec::new();
+                    expand_paths(list, &mut inner, &mut ignored, &mut unsupported);
+                    more.extend(inner);
+                }
+            }
+            audio.extend(more);
         }
         if audio.is_empty() {
             let t = self.tr();
@@ -2147,7 +2349,12 @@ impl App {
             .pick_file()
         {
             match parse_playlist_file(&path) {
-                Ok(entries) if !entries.is_empty() => self.request_open_playlist(entries),
+                Ok(entries) if !entries.is_empty() => self.request_open(PendingOpen {
+                    audio: Vec::new(),
+                    playlist_entries: entries,
+                    unsupported: 0,
+                    external: false,
+                }),
                 Ok(_) => {
                     let t = self.tr();
                     self.set_message(t.playlist_empty_file.to_string(), true);
@@ -2498,6 +2705,15 @@ fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, options: &
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         apply_style(ctx, self.settings.dark);
+
+        // File aperti mentre il programma è già in esecuzione (seconda
+        // istanza inoltrata qui): porta la finestra davanti e chiedi
+        // aggiungi alla playlist attuale o nuova playlist.
+        #[cfg(windows)]
+        for paths in thumbnail::take_incoming() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            self.request_external_open(paths);
+        }
         let dark = self.settings.dark;
 
         if self.applied_lang != Some(self.settings.lang) {
@@ -3018,18 +3234,28 @@ impl eframe::App for App {
             self.show_info = open;
         }
 
-        // Conferma apertura playlist sopra brani già presenti.
-        if self.pending_playlist.is_some() {
+        // Scelta aggiungi / nuova playlist / annulla (playlist aperta o
+        // file aperto mentre il programma è già in esecuzione).
+        if self.pending_open.is_some() {
             let t = self.tr();
+            let external = self.pending_open.as_ref().map_or(false, |p| p.external);
             let mut action: Option<Option<bool>> = None; // Some(Some(replace)) / Some(None)=annulla
             let open = modal(
                 ctx,
                 "apri-playlist",
-                t.replace_playlist_title,
-                360.0,
+                if external {
+                    t.external_open_title
+                } else {
+                    t.replace_playlist_title
+                },
+                420.0,
                 dark,
                 |ui| {
-                    ui.label(t.replace_playlist_body);
+                    ui.label(if external {
+                        t.external_open_body
+                    } else {
+                        t.replace_playlist_body
+                    });
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
                         if ui.button(t.replace_button).clicked() {
@@ -3048,9 +3274,9 @@ impl eframe::App for App {
                 action = Some(None);
             }
             if let Some(action) = action {
-                if let Some(entries) = self.pending_playlist.take() {
+                if let Some(pending) = self.pending_open.take() {
                     if let Some(replace) = action {
-                        self.open_playlist_entries(entries, replace);
+                        self.apply_pending_open(pending, replace);
                     }
                 }
             }
@@ -3116,6 +3342,24 @@ fn disc_icon(size: u32) -> egui::IconData {
 }
 
 fn main() -> eframe::Result<()> {
+    // Istanza singola su Windows: se il programma è già in esecuzione,
+    // i file aperti con doppio clic / Apri con vengono inoltrati alla
+    // finestra esistente, che chiede se aggiungerli alla playlist
+    // attuale o aprire una nuova playlist. Niente due finestre.
+    #[cfg(windows)]
+    if !thumbnail::claim_single_instance() {
+        let paths: Vec<PathBuf> = std::env::args_os()
+            .skip(1)
+            .map(PathBuf::from)
+            .filter(|p| p.is_file() || p.is_dir())
+            .collect();
+        if thumbnail::forward_to_existing(&paths) {
+            return Ok(());
+        }
+        // Finestra non trovata (istanza in chiusura): parti normalmente
+        // per non perdere il file aperto.
+    }
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(Lang::It.tr().window_title)
@@ -3179,6 +3423,18 @@ mod tests {
         let parsed = parse_playlist_file(&playlist).unwrap();
         assert_eq!(parsed, vec![a, b]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn copydata_paths_round_trip() {
+        let paths = vec![
+            PathBuf::from(r"C:\Musica\primo brano.mp3"),
+            PathBuf::from(r"D:\altro\città.flac"),
+        ];
+        let encoded = thumbnail::encode_paths(&paths);
+        assert_eq!(thumbnail::decode_paths(&encoded), paths);
+        assert!(thumbnail::decode_paths(&[0]).is_empty());
     }
 
     #[test]

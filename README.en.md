@@ -20,10 +20,14 @@ Modern, no-frills music player for Windows: a vinyl record spins while music pla
 - Settings are remembered (theme, language, playlist, volume, repeat)
 - About window with **Check for updates** button and donation button
 - Taskbar thumbnail preview shows only the track name and artist, not the interface
+- The installer registers the app for all supported audio and playlist extensions, so it appears in **Settings → Apps → Default apps** on Windows 11 (it never changes your default by itself)
+- Opening a file while the program is already running brings the window to the front and asks whether to **add it to the current playlist** or **open a new playlist** — no second window
 
 ## Download
 
-Download **`LettoreMusicaleCP_Setup_2.1.1.exe`** (Windows installer) from the [Releases](https://github.com/gsepp86/LettoreMusicaleCP/releases) page of this repository and run it. A portable single-file version, `LettoreMusicaleCP-2.1.1.exe`, is available there too. For build instructions, see the [Italian README](README.md).
+Download **`LettoreMusicaleCP_Setup_2.1.2.exe`** (Windows installer) from the [Releases](https://github.com/gsepp86/LettoreMusicaleCP/releases) page of this repository and run it. A portable single-file version, `LettoreMusicaleCP-2.1.2.exe`, is available there too (the portable build does not register itself in Windows).
+
+To make it the default player on Windows 11: install it, then open **Settings → Apps → Default apps**, search for **Lettore Musicale CP**, and assign the extensions you want (for example `.mp3`, `.flac`, `.opus`, `.wma`, `.m3u8`). For build instructions, see the [Italian README](README.md).
 
 ## Support the project
 
