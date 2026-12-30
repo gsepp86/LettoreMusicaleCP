@@ -1,34 +1,61 @@
-// Lettore musicale CP 2.0: disco in vinile, playlist, tag e copertine.
-// Interfaccia moderna, tema chiaro/scuro e lingua italiana o inglese.
+// Lettore Musicale CP 2.1: disco in vinile, playlist, tag e copertine.
+// Formati: MP3, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, AIFF, CAF, MP2,
+// MKA/WebM/MP4 (audio) diretti; WMA tramite Media Foundation di Windows.
+// ffmpeg resta solo un ripiego facoltativo, mai obbligatorio.
 #![windows_subsystem = "windows"]
 
 use eframe::egui::{
     self, Align2, Color32, FontId, Rect, RichText, Rounding, Sense, Stroke, Vec2,
 };
 use lofty::prelude::*;
-use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
+use rodio::{OutputStream, OutputStreamHandle, Sink, Source};
+use std::collections::VecDeque;
 use std::f32::consts::TAU;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
-/// Formati letti direttamente da rodio (Symphonia).
-const NATIVE_EXTS: &[&str] = &["mp3", "flac", "wav", "ogg", "oga", "m4a", "aac", "aif", "aiff"];
-/// Formati che Symphonia non legge: vengono decodificati tramite ffmpeg.
-const FFMPEG_EXTS: &[&str] = &["opus", "wma"];
+/// Formati letti direttamente da rodio (Symphonia): include ALAC in M4A.
+const NATIVE_EXTS: &[&str] = &[
+    "mp3", "mp2", "flac", "wav", "wave", "ogg", "oga", "m4a", "aac", "aif", "aiff", "caf",
+    "mka", "webm", "mp4",
+];
+/// Opus: decoder Rust puro + demux Ogg, niente ffmpeg e niente DLL.
+const OPUS_EXTS: &[&str] = &["opus"];
+/// WMA: Media Foundation di Windows (codec gia presente in Windows 10/11).
+const WMA_EXTS: &[&str] = &["wma"];
+
+fn all_exts() -> Vec<&'static str> {
+    NATIVE_EXTS
+        .iter()
+        .chain(OPUS_EXTS.iter())
+        .chain(WMA_EXTS.iter())
+        .copied()
+        .collect()
+}
+
+fn ext_of(path: &Path) -> String {
+    path.extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
 
 const ACCENT: Color32 = Color32::from_rgb(58, 140, 235);
 const ACCENT_DEEP: Color32 = Color32::from_rgb(38, 106, 189);
 const PAYPAL: Color32 = Color32::from_rgb(0, 112, 186);
 const ERROR: Color32 = Color32::from_rgb(214, 82, 82);
-const VERSION: &str = "2.0.1";
-const HOMEPAGE: &str = "https://github.com/gsepp86/VISUAL-IMMAGINI-CP";
+const VERSION: &str = "2.1.0";
+const HOMEPAGE: &str = "https://github.com/gsepp86/LettoreMusicaleCP";
+const RELEASES_URL: &str = "https://github.com/gsepp86/LettoreMusicaleCP/releases/latest";
+const UPDATE_API: &str =
+    "https://api.github.com/repos/gsepp86/LettoreMusicaleCP/releases/latest";
 const DONATE_URL: &str = "https://paypal.me/PeppeCP";
 const SPIN_SPEED: f32 = 1.6; // radianti al secondo
-const FF_RATE: u32 = 48_000;
-const FF_CHANNELS: u16 = 2;
+const OUT_RATE: u32 = 48_000;
+const OUT_CHANNELS: u16 = 2;
 
 // ---------------------------------------------------------------------------
 // Lingue
@@ -49,12 +76,16 @@ struct Tr {
     audio_filter: &'static str,
     playlist: &'static str,
     playlist_empty: &'static str,
+    tracks_count: &'static str, // "{n} brani" / "{n} tracks"
+    drop_hint: &'static str,
     no_track: &'static str,
     untitled: &'static str,
     prev: &'static str,
     play: &'static str,
     pause: &'static str,
     next: &'static str,
+    volume: &'static str,
+    repeat: &'static str,
     show_solo: &'static str,
     show_playlist: &'static str,
     about: &'static str,
@@ -69,10 +100,18 @@ struct Tr {
     donate_text: &'static str,
     donate_button: &'static str,
     source_code: &'static str,
+    check_updates: &'static str,
+    checking: &'static str,
+    up_to_date: &'static str,
+    update_available: &'static str, // contiene {v}
+    open_release: &'static str,
+    update_failed: &'static str,
     err_no_device: &'static str,
     err_missing_file: &'static str,
-    err_ffmpeg: &'static str,
     err_playback: &'static str,
+    err_drm: &'static str,
+    err_codec: &'static str,
+    err_unsupported: &'static str,
 }
 
 const TR_IT: Tr = Tr {
@@ -83,13 +122,17 @@ const TR_IT: Tr = Tr {
     add_files: "Aggiungi file…",
     audio_filter: "Audio",
     playlist: "Playlist",
-    playlist_empty: "Aggiungi dei file audio dal menu File.",
+    playlist_empty: "Aggiungi dei file audio dal menu File, oppure trascinali qui.",
+    tracks_count: "{n} brani",
+    drop_hint: "Rilascia per aggiungere alla playlist",
     no_track: "Nessun brano",
     untitled: "Senza titolo",
     prev: "Brano precedente",
     play: "Riproduci",
     pause: "Pausa",
     next: "Brano successivo",
+    volume: "Volume",
+    repeat: "Ripeti playlist",
     show_solo: "Mostra solo brano",
     show_playlist: "Mostra playlist",
     about: "Informazioni",
@@ -98,20 +141,27 @@ const TR_IT: Tr = Tr {
     theme_dark: "Scuro",
     theme_light: "Chiaro",
     language: "Lingua",
-    language_hint: "La lingua si applica subito a tutta l'interfaccia.",
+    language_hint: "La lingua si applica subito a tutta l'interfaccia e resta salvata.",
     about_desc: "Lettore musicale moderno e senza fronzoli: disco in vinile, playlist, tag e \
-                 copertine, formati audio ampi, tema chiaro e scuro, italiano e inglese.",
-    about_author: "Lettore Musicale CP, opensource, creato da Peppe CP in collaborazione con IA.",
-    donate_text: "Se vuoi contribuire al mio lavoro visto il tempo che ti farò risparmiare quando \
-                  stampi tanti file ti lascio in basso il pulsante per contribuire anche con una \
-                  piccola donazione simbolica visto che una app così utile gratis per sempre non la \
-                  trovi ovunque apprezzo il gesto ;-)",
+                 copertine. Legge MP3, FLAC, WAV, OGG, Opus, M4A/AAC/ALAC, WMA, AIFF e altri \
+                 formati, senza programmi aggiuntivi. Tema chiaro e scuro, italiano e inglese.",
+    about_author: "Lettore Musicale CP, open source (MIT), creato da Peppe CP in collaborazione con IA.",
+    donate_text: "Se vuoi sostenere il mio lavoro, premi il pulsante qui sotto per donare una \
+                  somma a tua scelta. Ti ringrazio se lo farai!",
     donate_button: "Dona con PayPal",
     source_code: "Codice sorgente:",
+    check_updates: "Cerca aggiornamenti",
+    checking: "Controllo in corso…",
+    up_to_date: "Hai già la versione più recente.",
+    update_available: "È disponibile la versione {v}.",
+    open_release: "Apri la pagina della release",
+    update_failed: "Controllo non riuscito: verifica la connessione e riprova.",
     err_no_device: "Nessun dispositivo audio disponibile",
     err_missing_file: "File non trovato",
-    err_ffmpeg: "Formato non supportato: serve ffmpeg.exe accanto al programma o nel PATH",
     err_playback: "Impossibile riprodurre questo file",
+    err_drm: "File protetto da DRM: non può essere riprodotto",
+    err_codec: "Codec non presente in questa edizione di Windows (manca il Media Feature Pack)",
+    err_unsupported: "Formato non supportato",
 };
 
 const TR_EN: Tr = Tr {
@@ -122,13 +172,17 @@ const TR_EN: Tr = Tr {
     add_files: "Add files…",
     audio_filter: "Audio",
     playlist: "Playlist",
-    playlist_empty: "Add audio files from the File menu.",
+    playlist_empty: "Add audio files from the File menu, or drag them here.",
+    tracks_count: "{n} tracks",
+    drop_hint: "Drop to add to the playlist",
     no_track: "No track",
     untitled: "Untitled",
     prev: "Previous track",
     play: "Play",
     pause: "Pause",
     next: "Next track",
+    volume: "Volume",
+    repeat: "Repeat playlist",
     show_solo: "Show track only",
     show_playlist: "Show playlist",
     about: "About",
@@ -137,20 +191,27 @@ const TR_EN: Tr = Tr {
     theme_dark: "Dark",
     theme_light: "Light",
     language: "Language",
-    language_hint: "The language is applied to the whole interface right away.",
-    about_desc: "A modern, no-frills music player: spinning vinyl, playlist, tags and cover art, \
-                 wide format support, light and dark theme, Italian and English.",
-    about_author: "Music Player CP, open source, made by Peppe CP together with AI.",
-    donate_text: "If you'd like to support my work, considering the time it will save you when you \
-                  print lots of files, you'll find the button below to contribute with a small \
-                  symbolic donation: an app this useful, free forever, isn't easy to find, so I \
-                  appreciate it ;-)",
+    language_hint: "The language is applied right away and is remembered.",
+    about_desc: "A modern, no-frills music player: spinning vinyl, playlist, tags and cover art. \
+                 Plays MP3, FLAC, WAV, OGG, Opus, M4A/AAC/ALAC, WMA, AIFF and more, with no \
+                 extra programs needed. Light and dark theme, Italian and English.",
+    about_author: "Music Player CP, open source (MIT), made by Peppe CP together with AI.",
+    donate_text: "If you'd like to support my work, press the button below to donate an amount \
+                  of your choice. Thank you if you do!",
     donate_button: "Donate with PayPal",
     source_code: "Source code:",
+    check_updates: "Check for updates",
+    checking: "Checking…",
+    up_to_date: "You already have the latest version.",
+    update_available: "Version {v} is available.",
+    open_release: "Open the release page",
+    update_failed: "Check failed: verify your connection and try again.",
     err_no_device: "No audio output device available",
     err_missing_file: "File not found",
-    err_ffmpeg: "Unsupported format: ffmpeg.exe is required next to the program or in PATH",
     err_playback: "This file cannot be played",
+    err_drm: "DRM-protected file: it cannot be played",
+    err_codec: "Codec missing in this Windows edition (Media Feature Pack not installed)",
+    err_unsupported: "Unsupported format",
 };
 
 impl Lang {
@@ -163,12 +224,100 @@ impl Lang {
 }
 
 // ---------------------------------------------------------------------------
+// Impostazioni salvate (file semplice, niente dipendenze nuove)
+// ---------------------------------------------------------------------------
+
+struct Settings {
+    dark: bool,
+    lang: Lang,
+    show_list: bool,
+    volume: f32,
+    repeat: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            dark: true,
+            lang: Lang::It,
+            show_list: true,
+            volume: 0.9,
+            repeat: true,
+        }
+    }
+}
+
+fn settings_path() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let base = std::env::var_os("APPDATA").map(PathBuf::from);
+    #[cfg(not(windows))]
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
+    base.map(|b| b.join("LettoreMusicaleCP").join("impostazioni.txt"))
+}
+
+impl Settings {
+    fn load() -> Self {
+        let mut s = Self::default();
+        let Some(path) = settings_path() else {
+            return s;
+        };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return s;
+        };
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            match (key.trim(), value.trim()) {
+                ("tema", "chiaro") => s.dark = false,
+                ("tema", "scuro") => s.dark = true,
+                ("lingua", "en") => s.lang = Lang::En,
+                ("lingua", "it") => s.lang = Lang::It,
+                ("playlist", "no") => s.show_list = false,
+                ("playlist", "si") => s.show_list = true,
+                ("ripeti", "no") => s.repeat = false,
+                ("ripeti", "si") => s.repeat = true,
+                ("volume", v) => {
+                    if let Ok(v) = v.parse::<f32>() {
+                        s.volume = v.clamp(0.0, 1.0);
+                    }
+                }
+                _ => {}
+            }
+        }
+        s
+    }
+
+    fn save(&self) {
+        let Some(path) = settings_path() else {
+            return;
+        };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let text = format!(
+            "tema={}\nlingua={}\nplaylist={}\nripeti={}\nvolume={:.2}\n",
+            if self.dark { "scuro" } else { "chiaro" },
+            match self.lang {
+                Lang::It => "it",
+                Lang::En => "en",
+            },
+            if self.show_list { "si" } else { "no" },
+            if self.repeat { "si" } else { "no" },
+            self.volume,
+        );
+        let _ = std::fs::write(path, text);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Brani e metadati
 // ---------------------------------------------------------------------------
 
 struct Track {
     path: PathBuf,
-    /// Vuoto quando il file non ha un tag titolo: si usa la stringa tradotta.
     title: String,
     artist: Option<String>,
     duration: Option<Duration>,
@@ -213,19 +362,499 @@ fn read_track(path: PathBuf) -> Track {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Decodifica tramite ffmpeg (Opus, WMA e casi che rodio non gestisce)
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Copy)]
+#[cfg_attr(not(windows), allow(dead_code))]
 enum PlayerError {
     NoDevice,
     MissingFile,
-    Ffmpeg,
     Playback,
+    Drm,
+    CodecMissing,
+    Unsupported,
 }
 
-/// Cerca ffmpeg.exe accanto al programma, altrimenti usa quello nel PATH.
+
+// ---------------------------------------------------------------------------
+// Formati diretti tramite Symphonia (tutti i codec/formati abilitati).
+// Usiamo Symphonia direttamente invece del Decoder di rodio: con l'hint
+// dell'estensione riconosce anche CAF/MKV/WebM, e gli errori di seek in
+// inizializzazione (alcuni M4A) diventano errori normali, non panic.
+// ---------------------------------------------------------------------------
+
+struct SymphoniaSource {
+    format: Box<dyn symphonia::core::formats::FormatReader>,
+    decoder: Box<dyn symphonia::core::codecs::Decoder>,
+    track_id: u32,
+    channels: u16,
+    rate: u32,
+    buffer: VecDeque<i16>,
+    duration: Option<Duration>,
+    finished: bool,
+    decode_errors: usize,
+}
+
+impl SymphoniaSource {
+    fn open(path: &Path, duration: Option<Duration>, start: Duration) -> Result<Self, PlayerError> {
+        use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+        use symphonia::core::formats::{FormatOptions, SeekMode, SeekTo};
+        use symphonia::core::io::MediaSourceStream;
+        use symphonia::core::meta::MetadataOptions;
+        use symphonia::core::probe::Hint;
+
+        let file = File::open(path).map_err(|_| PlayerError::MissingFile)?;
+        let mss = MediaSourceStream::new(Box::new(file), Default::default());
+        let mut hint = Hint::new();
+        hint.with_extension(&ext_of(path));
+        let probed = symphonia::default::get_probe()
+            .format(
+                &hint,
+                mss,
+                &FormatOptions {
+                    enable_gapless: true,
+                    ..Default::default()
+                },
+                &MetadataOptions::default(),
+            )
+            .map_err(|_| PlayerError::Unsupported)?;
+        let format = probed.format;
+        let track = format
+            .tracks()
+            .iter()
+            .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+            .ok_or(PlayerError::Unsupported)?;
+        let track_id = track.id;
+        let channels = track
+            .codec_params
+            .channels
+            .map(|c| c.count() as u16)
+            .unwrap_or(2);
+        let rate = track.codec_params.sample_rate.unwrap_or(44_100);
+        let file_duration = track
+            .codec_params
+            .time_base
+            .zip(track.codec_params.n_frames)
+            .map(|(base, frames)| {
+                let t = base.calc_time(frames);
+                Duration::from_secs_f64(t.seconds as f64 + t.frac)
+            });
+        let decoder = symphonia::default::get_codecs()
+            .make(&track.codec_params, &DecoderOptions::default())
+            .map_err(|_| PlayerError::Unsupported)?;
+
+        let mut src = Self {
+            format,
+            decoder,
+            track_id,
+            channels,
+            rate,
+            buffer: VecDeque::new(),
+            duration: duration.or(file_duration),
+            finished: false,
+            decode_errors: 0,
+        };
+
+        if !start.is_zero() {
+            let seeked = src
+                .format
+                .seek(
+                    SeekMode::Accurate,
+                    SeekTo::Time {
+                        time: start.as_secs_f64().into(),
+                        track_id: Some(track_id),
+                    },
+                )
+                .is_ok();
+            if seeked {
+                src.decoder.reset();
+            } else {
+                // Seek non supportato dal contenitore: scarta decodificando.
+                let mut remaining =
+                    (start.as_secs_f64() * rate as f64) as usize * channels as usize;
+                while remaining > 0 {
+                    src.fill();
+                    if src.buffer.is_empty() {
+                        break;
+                    }
+                    let drop = remaining.min(src.buffer.len());
+                    src.buffer.drain(..drop);
+                    remaining -= drop;
+                }
+            }
+        }
+        Ok(src)
+    }
+
+    fn fill(&mut self) {
+        use symphonia::core::audio::SampleBuffer;
+        use symphonia::core::errors::Error;
+        while self.buffer.is_empty() && !self.finished {
+            let packet = match self.format.next_packet() {
+                Ok(packet) => packet,
+                Err(_) => {
+                    self.finished = true;
+                    break;
+                }
+            };
+            if packet.track_id() != self.track_id {
+                continue;
+            }
+            match self.decoder.decode(&packet) {
+                Ok(decoded) => {
+                    self.decode_errors = 0;
+                    let spec = *decoded.spec();
+                    self.channels = spec.channels.count() as u16;
+                    self.rate = spec.rate;
+                    let mut buf = SampleBuffer::<i16>::new(
+                        symphonia::core::units::Duration::from(decoded.capacity() as u64),
+                        spec,
+                    );
+                    buf.copy_interleaved_ref(decoded);
+                    self.buffer.extend(buf.samples().iter().copied());
+                }
+                Err(Error::DecodeError(_)) => {
+                    self.decode_errors += 1;
+                    if self.decode_errors > 10 {
+                        self.finished = true;
+                    }
+                }
+                Err(_) => {
+                    self.finished = true;
+                }
+            }
+        }
+    }
+}
+
+impl Iterator for SymphoniaSource {
+    type Item = i16;
+
+    fn next(&mut self) -> Option<i16> {
+        self.fill();
+        self.buffer.pop_front()
+    }
+}
+
+impl Source for SymphoniaSource {
+    fn current_frame_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> u16 {
+        self.channels
+    }
+    fn sample_rate(&self) -> u32 {
+        self.rate
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        self.duration
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Opus nativo: demux Ogg (crate ogg) + decoder Rust puro (crate opus-decoder)
+// ---------------------------------------------------------------------------
+
+struct OpusSource {
+    reader: ogg::PacketReader<BufReader<File>>,
+    decoder: opus_decoder::OpusDecoder,
+    channels: usize,
+    pre_skip: u64,
+    skipped: u64,
+    buffer: VecDeque<i16>,
+    duration: Option<Duration>,
+    finished: bool,
+}
+
+impl OpusSource {
+    fn open(path: &Path, duration: Option<Duration>, start: Duration) -> Result<Self, PlayerError> {
+        let file = File::open(path).map_err(|_| PlayerError::MissingFile)?;
+        let mut reader = ogg::PacketReader::new(BufReader::new(file));
+
+        // Primo pacchetto: intestazione OpusHead (canali + pre-skip).
+        let head = reader
+            .read_packet()
+            .map_err(|_| PlayerError::Playback)?
+            .ok_or(PlayerError::Playback)?;
+        if head.data.len() < 19 || &head.data[0..8] != b"OpusHead" {
+            return Err(PlayerError::Unsupported);
+        }
+        let channels = (head.data[9] as usize).clamp(1, 2);
+        let pre_skip = u16::from_le_bytes([head.data[10], head.data[11]]) as u64;
+        // Secondo pacchetto: OpusTags, da saltare se presente.
+        // (Se il file non lo avesse, il pacchetto audio verrebbe perso:
+        //  lo standard RFC 7845 lo richiede sempre, quindi e' sicuro.)
+
+        let decoder = opus_decoder::OpusDecoder::new(OUT_RATE, channels)
+            .map_err(|_| PlayerError::Playback)?;
+        let mut src = Self {
+            reader,
+            decoder,
+            channels,
+            pre_skip,
+            skipped: 0,
+            buffer: VecDeque::new(),
+            duration,
+            finished: false,
+        };
+        // Salta OpusTags.
+        let _ = src.reader.read_packet();
+
+        if !start.is_zero() {
+            src.skip_to(start);
+        }
+        Ok(src)
+    }
+
+    /// Salta avanti fino alla posizione richiesta scartando i pacchetti
+    /// interamente precedenti (granule position) e decodificando il resto.
+    fn skip_to(&mut self, start: Duration) {
+        let target = (start.as_secs_f64() * OUT_RATE as f64) as u64 + self.pre_skip;
+        loop {
+            match self.reader.read_packet() {
+                Ok(Some(packet)) => {
+                    let end = packet.absgp_page();
+                    if end != u64::MAX && end <= target {
+                        self.skipped = end;
+                        continue;
+                    }
+                    // Pacchetto che contiene la posizione: decodificalo e
+                    // scarta i campioni precedenti al punto richiesto.
+                    self.decode_packet(&packet.data);
+                    let packet_start = end.saturating_sub(
+                        (self.buffer.len() / self.channels) as u64,
+                    );
+                    let drop_frames = target.saturating_sub(packet_start) as usize;
+                    for _ in 0..drop_frames * self.channels {
+                        self.buffer.pop_front();
+                    }
+                    self.skipped = target;
+                    return;
+                }
+                _ => {
+                    self.finished = true;
+                    return;
+                }
+            }
+        }
+    }
+
+    fn decode_packet(&mut self, data: &[u8]) {
+        // Massimo 120 ms a 48 kHz = 5760 campioni per canale.
+        let mut pcm = vec![0i16; 5760 * self.channels];
+        if let Ok(frames) = self.decoder.decode(data, &mut pcm, false) {
+            pcm.truncate(frames * self.channels);
+            // Pre-skip iniziale dichiarato nell'intestazione.
+            if self.skipped < self.pre_skip {
+                let drop = ((self.pre_skip - self.skipped) as usize).min(frames);
+                self.skipped += drop as u64;
+                pcm.drain(..drop * self.channels);
+            }
+            self.buffer.extend(pcm);
+        }
+    }
+
+    fn fill(&mut self) {
+        while self.buffer.is_empty() && !self.finished {
+            match self.reader.read_packet() {
+                Ok(Some(packet)) => self.decode_packet(&packet.data),
+                _ => self.finished = true,
+            }
+        }
+    }
+}
+
+impl Iterator for OpusSource {
+    type Item = i16;
+
+    fn next(&mut self) -> Option<i16> {
+        self.fill();
+        self.buffer.pop_front()
+    }
+}
+
+impl Source for OpusSource {
+    fn current_frame_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> u16 {
+        self.channels as u16
+    }
+    fn sample_rate(&self) -> u32 {
+        OUT_RATE
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        self.duration
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WMA tramite Media Foundation (solo Windows): codec gia presente nel sistema
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+struct MfSource {
+    reader: windows::Win32::Media::MediaFoundation::IMFSourceReader,
+    buffer: VecDeque<i16>,
+    duration: Option<Duration>,
+    finished: bool,
+}
+
+// Il reader MF e' creato in apartment multithread (CoInitializeEx MTA) e
+// usato dal thread audio di rodio, che inizializza COM a sua volta in fill().
+#[cfg(windows)]
+unsafe impl Send for MfSource {}
+
+#[cfg(windows)]
+impl MfSource {
+    fn open(path: &Path, duration: Option<Duration>, start: Duration) -> Result<Self, PlayerError> {
+        use windows::core::{GUID, HSTRING, PROPVARIANT};
+        use windows::Win32::Media::MediaFoundation::*;
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+        unsafe {
+            // COM + Media Foundation: inizializzazioni idempotenti sul thread audio.
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let _ = MFStartup(MF_VERSION, MFSTARTUP_LITE);
+
+            let url = HSTRING::from(path.as_os_str());
+            let reader = MFCreateSourceReaderFromURL(&url, None).map_err(|e| {
+                // 0xC00D3700 circa: contenuto protetto / licenza assente.
+                if (e.code().0 as u32) == 0xC00D_3700 {
+                    PlayerError::Drm
+                } else {
+                    PlayerError::CodecMissing
+                }
+            })?;
+
+            let first_audio = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
+            reader
+                .SetStreamSelection(first_audio, true)
+                .map_err(|_| PlayerError::CodecMissing)?;
+
+            // Uscita richiesta: PCM 16 bit stereo 48 kHz (MF converte da solo).
+            let media_type = MFCreateMediaType().map_err(|_| PlayerError::Playback)?;
+            media_type
+                .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)
+                .map_err(|_| PlayerError::Playback)?;
+            media_type
+                .SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM)
+                .map_err(|_| PlayerError::Playback)?;
+            media_type
+                .SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, OUT_CHANNELS as u32)
+                .map_err(|_| PlayerError::Playback)?;
+            media_type
+                .SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, OUT_RATE)
+                .map_err(|_| PlayerError::Playback)?;
+            media_type
+                .SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)
+                .map_err(|_| PlayerError::Playback)?;
+            reader
+                .SetCurrentMediaType(first_audio, None, &media_type)
+                .map_err(|_| PlayerError::CodecMissing)?;
+
+            if !start.is_zero() {
+                // Posizione in unita da 100 ns, formato tempo predefinito.
+                let pos = PROPVARIANT::from((start.as_secs_f64() * 10_000_000.0) as i64);
+                let _ = reader.SetCurrentPosition(&GUID::zeroed(), &pos);
+            }
+
+            Ok(Self {
+                reader,
+                buffer: VecDeque::new(),
+                duration,
+                finished: false,
+            })
+        }
+    }
+
+    fn fill(&mut self) {
+        use windows::Win32::Media::MediaFoundation::*;
+        thread_local! {
+            static COM_READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        }
+        COM_READY.with(|ready| {
+            if !ready.get() {
+                unsafe {
+                    let _ = windows::Win32::System::Com::CoInitializeEx(
+                        None,
+                        windows::Win32::System::Com::COINIT_MULTITHREADED,
+                    );
+                }
+                ready.set(true);
+            }
+        });
+        while self.buffer.is_empty() && !self.finished {
+            unsafe {
+                let mut flags = 0u32;
+                let mut sample = None;
+                let first_audio = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
+                let result = self.reader.ReadSample(
+                    first_audio,
+                    0,
+                    None,
+                    Some(&mut flags),
+                    None,
+                    Some(&mut sample),
+                );
+                if result.is_err()
+                    || flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0
+                {
+                    self.finished = true;
+                    break;
+                }
+                let Some(sample) = sample else {
+                    continue;
+                };
+                let Ok(buffer) = sample.ConvertToContiguousBuffer() else {
+                    continue;
+                };
+                let mut ptr: *mut u8 = std::ptr::null_mut();
+                let mut len = 0u32;
+                if buffer
+                    .Lock(&mut ptr, None, Some(&mut len))
+                    .is_ok()
+                {
+                    let bytes = std::slice::from_raw_parts(ptr, len as usize);
+                    for pair in bytes.chunks_exact(2) {
+                        self.buffer
+                            .push_back(i16::from_le_bytes([pair[0], pair[1]]));
+                    }
+                    let _ = buffer.Unlock();
+                }
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Iterator for MfSource {
+    type Item = i16;
+
+    fn next(&mut self) -> Option<i16> {
+        self.fill();
+        self.buffer.pop_front()
+    }
+}
+
+#[cfg(windows)]
+impl Source for MfSource {
+    fn current_frame_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> u16 {
+        OUT_CHANNELS
+    }
+    fn sample_rate(&self) -> u32 {
+        OUT_RATE
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        self.duration
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ripiego facoltativo: ffmpeg se presente (mai obbligatorio)
+// ---------------------------------------------------------------------------
+
 fn ffmpeg_exe() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -238,7 +867,6 @@ fn ffmpeg_exe() -> PathBuf {
     PathBuf::from("ffmpeg")
 }
 
-/// Sorgente audio che legge PCM 16 bit prodotto da ffmpeg, a partire da `start`.
 struct FfmpegSource {
     child: Child,
     out: BufReader<ChildStdout>,
@@ -262,7 +890,7 @@ impl FfmpegSource {
             cmd.creation_flags(0x0800_0000); // nessuna finestra di console
         }
 
-        let mut child = cmd.spawn().map_err(|_| PlayerError::Ffmpeg)?;
+        let mut child = cmd.spawn().map_err(|_| PlayerError::Unsupported)?;
         let stdout = child.stdout.take().ok_or(PlayerError::Playback)?;
         Ok(Self {
             child,
@@ -287,10 +915,10 @@ impl Source for FfmpegSource {
         None
     }
     fn channels(&self) -> u16 {
-        FF_CHANNELS
+        OUT_CHANNELS
     }
     fn sample_rate(&self) -> u32 {
-        FF_RATE
+        OUT_RATE
     }
     fn total_duration(&self) -> Option<Duration> {
         self.duration
@@ -309,15 +937,16 @@ impl Drop for FfmpegSource {
 // ---------------------------------------------------------------------------
 
 struct Player {
-    _stream: OutputStream, // va tenuto in vita, altrimenti l'audio si ferma
+    _stream: OutputStream,
     handle: OutputStreamHandle,
     sink: Option<Sink>,
     duration: Option<Duration>,
     played: Duration,
+    volume: f32,
 }
 
 impl Player {
-    fn new() -> Result<Self, PlayerError> {
+    fn new(volume: f32) -> Result<Self, PlayerError> {
         let (stream, handle) =
             OutputStream::try_default().map_err(|_| PlayerError::NoDevice)?;
         Ok(Self {
@@ -326,71 +955,92 @@ impl Player {
             sink: None,
             duration: None,
             played: Duration::ZERO,
+            volume,
         })
     }
 
-    /// Avvia un brano dall'inizio.
-    fn load(&mut self, track: &Track) -> Result<(), PlayerError> {
+    fn set_volume(&mut self, volume: f32) {
+        self.volume = volume;
+        if let Some(sink) = &self.sink {
+            sink.set_volume(volume);
+        }
+    }
+
+    /// Collega una sorgente al sink rispettando volume e pausa correnti.
+    fn attach<S>(&mut self, source: S, duration: Option<Duration>, start: Duration)
+    where
+        S: Source<Item = i16> + Send + 'static,
+    {
+        let was_paused = self.sink.as_ref().map_or(false, |s| s.is_paused());
+        if let Ok(sink) = Sink::try_new(&self.handle) {
+            sink.set_volume(self.volume);
+            sink.append(source);
+            if was_paused && !start.is_zero() {
+                sink.pause();
+            }
+            self.sink = Some(sink);
+        }
+        self.duration = duration;
+        self.played = start;
+    }
+
+    /// Avvia (o riavvia da `start`) il brano con il decoder giusto per il formato.
+    fn load_at_track(&mut self, track: &Track, start: Duration) -> Result<(), PlayerError> {
         if !track.path.exists() {
             return Err(PlayerError::MissingFile);
         }
-        let sink = Sink::try_new(&self.handle).map_err(|_| PlayerError::Playback)?;
+        let ext = ext_of(&track.path);
 
-        let ext = track
-            .path
-            .extension()
-            .map(|e| e.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-
-        // Prima rodio; se non riesce o il formato è noto per essere escluso, ffmpeg.
-        let native = if FFMPEG_EXTS.contains(&ext.as_str()) {
-            None
-        } else {
-            File::open(&track.path)
-                .ok()
-                .and_then(|f| Decoder::new(BufReader::new(f)).ok())
-        };
-
-        let duration = match native {
-            Some(decoder) => {
-                let d = track.duration.or(decoder.total_duration());
-                sink.append(decoder);
-                d
-            }
-            None => {
-                let src = FfmpegSource::open(&track.path, track.duration, Duration::ZERO)?;
-                sink.append(src);
-                track.duration
-            }
-        };
-
-        self.sink = Some(sink); // il sink precedente viene rilasciato e si ferma
-        self.duration = duration;
-        self.played = Duration::ZERO;
-        Ok(())
-    }
-
-    /// Ricarica il brano corrente a partire da `start` tramite ffmpeg (usato
-    /// quando il decoder non sa cercare una posizione).
-    fn load_at(
-        &mut self,
-        path: &Path,
-        duration: Option<Duration>,
-        start: Duration,
-    ) -> Result<(), PlayerError> {
-        let sink = Sink::try_new(&self.handle).map_err(|_| PlayerError::Playback)?;
-        let src = FfmpegSource::open(path, duration, start)?;
-        sink.append(src);
-        if self.sink.as_ref().map_or(false, |s| s.is_paused()) {
-            sink.pause();
+        if OPUS_EXTS.contains(&ext.as_str()) {
+            let src = OpusSource::open(&track.path, track.duration, start)?;
+            self.attach(src, track.duration, start);
+            return Ok(());
         }
-        self.sink = Some(sink);
-        self.duration = duration;
-        self.played = start;
-        Ok(())
+
+        if WMA_EXTS.contains(&ext.as_str()) {
+            #[cfg(windows)]
+            {
+                let src = MfSource::open(&track.path, track.duration, start)?;
+                self.attach(src, track.duration, start);
+                return Ok(());
+            }
+            #[cfg(not(windows))]
+            {
+                let src = FfmpegSource::open(&track.path, track.duration, start)
+                    .map_err(|_| PlayerError::CodecMissing)?;
+                self.attach(src, track.duration, start);
+                return Ok(());
+            }
+        }
+
+        // Formati diretti tramite Symphonia (tutti i codec abilitati).
+        match SymphoniaSource::open(&track.path, track.duration, start) {
+            Ok(src) => {
+                let duration = src.duration;
+                self.attach(src, duration, start);
+                Ok(())
+            }
+            Err(_) => {
+                #[cfg(windows)]
+                {
+                    if let Ok(src) = MfSource::open(&track.path, track.duration, start) {
+                        self.attach(src, track.duration, start);
+                        return Ok(());
+                    }
+                }
+                // Ultimo ripiego: ffmpeg se l'utente ce l'ha, altrimenti errore chiaro.
+                let src = FfmpegSource::open(&track.path, track.duration, start)?;
+                self.attach(src, track.duration, start);
+                Ok(())
+            }
+        }
     }
 
-    /// Ricerca diretta nel decoder corrente. Ritorna false se non è supportata.
+    fn load(&mut self, track: &Track) -> Result<(), PlayerError> {
+        self.load_at_track(track, Duration::ZERO)
+    }
+
+    /// Ricerca diretta nel decoder corrente. Ritorna false se non supportata.
     fn try_seek(&mut self, target: Duration) -> bool {
         match self.sink.as_mut() {
             Some(sink) => {
@@ -427,6 +1077,344 @@ impl Player {
 }
 
 // ---------------------------------------------------------------------------
+// Controllo aggiornamenti (come PDF Reader CP: curl di sistema, zero dipendenze)
+// ---------------------------------------------------------------------------
+
+enum UpdateState {
+    Idle,
+    Checking,
+    UpToDate,
+    Available(String),
+    Failed,
+}
+
+fn parse_version(v: &str) -> Vec<u64> {
+    v.trim_start_matches('v')
+        .split('.')
+        .map(|p| p.chars().take_while(|c| c.is_ascii_digit()).collect::<String>())
+        .map(|p| p.parse().unwrap_or(0))
+        .collect()
+}
+
+fn is_newer(remote: &str, local: &str) -> bool {
+    let r = parse_version(remote);
+    let l = parse_version(local);
+    for i in 0..r.len().max(l.len()) {
+        let (a, b) = (
+            r.get(i).copied().unwrap_or(0),
+            l.get(i).copied().unwrap_or(0),
+        );
+        if a != b {
+            return a > b;
+        }
+    }
+    false
+}
+
+/// Controlla l'ultima release su GitHub in un thread separato.
+/// Nessuna telemetria: una sola richiesta, solo quando l'utente preme il pulsante.
+fn spawn_update_check(tx: Sender<UpdateState>) {
+    std::thread::spawn(move || {
+        let curl = if cfg!(windows) { "curl.exe" } else { "curl" };
+        let mut cmd = Command::new(curl);
+        cmd.args([
+            "-s",
+            "-m",
+            "10",
+            "-H",
+            "User-Agent: LettoreMusicaleCP",
+            "-H",
+            "Accept: application/vnd.github+json",
+            UPDATE_API,
+        ])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .env_remove("LD_LIBRARY_PATH");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let state = match cmd.output() {
+            Ok(out) if out.status.success() => {
+                let body = String::from_utf8_lossy(&out.stdout);
+                match body
+                    .split("\"tag_name\"")
+                    .nth(1)
+                    .and_then(|rest| rest.split('"').nth(1))
+                {
+                    Some(tag) if is_newer(tag, VERSION) => {
+                        UpdateState::Available(tag.trim_start_matches('v').to_string())
+                    }
+                    Some(_) => UpdateState::UpToDate,
+                    None => UpdateState::Failed,
+                }
+            }
+            _ => UpdateState::Failed,
+        };
+        let _ = tx.send(state);
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Anteprima nella barra delle applicazioni (solo Windows)
+//
+// Scelta di Jos: passando il mouse sull'icona in barra si deve vedere SOLO
+// nome della traccia e artista, mai l'interfaccia del programma.
+// Usiamo la miniatura "iconica" di DWM (DWMWA_FORCE_ICONIC_REPRESENTATION +
+// DWMWA_HAS_ICONIC_BITMAP): Windows chiede la bitmap con
+// WM_DWMSENDICONICTHUMBNAIL / WM_DWMSENDICONICLIVEPREVIEWBITMAP e noi la
+// disegniamo con titolo e artista sul fondo del tema. A ogni cambio brano
+// DwmInvalidateIconicBitmaps fa ridisegnare l'anteprima.
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+mod thumbnail {
+    use std::sync::atomic::{AtomicIsize, Ordering};
+    use std::sync::{Mutex, OnceLock};
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Graphics::Dwm::{
+        DwmInvalidateIconicBitmaps, DwmSetIconicLivePreviewBitmap, DwmSetIconicThumbnail,
+        DwmSetWindowAttribute, DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_HAS_ICONIC_BITMAP,
+    };
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, CreateFontW, CreateSolidBrush, DeleteDC,
+        DeleteObject, DrawTextW, FillRect, SelectObject, SetBkMode, SetTextColor, BITMAPINFO,
+        BITMAPINFOHEADER, DIB_RGB_COLORS, DT_CENTER, DT_END_ELLIPSIS, DT_SINGLELINE, DT_VCENTER,
+        DT_WORDBREAK, HBITMAP, RGBQUAD, TRANSPARENT,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallWindowProcW, SetWindowLongPtrW, GWLP_WNDPROC, WNDPROC,
+    };
+
+    const WM_DWMSENDICONICTHUMBNAIL: u32 = 0x0323;
+    const WM_DWMSENDICONICLIVEPREVIEWBITMAP: u32 = 0x0326;
+
+    /// (titolo, artista, tema scuro) da mostrare nella miniatura.
+    static INFO: OnceLock<Mutex<(String, String, bool)>> = OnceLock::new();
+    static OLD_PROC: AtomicIsize = AtomicIsize::new(0);
+    static HWND_RAW: AtomicIsize = AtomicIsize::new(0);
+
+    fn info_slot() -> &'static Mutex<(String, String, bool)> {
+        INFO.get_or_init(|| Mutex::new(("Lettore Musicale CP".to_string(), String::new(), true)))
+    }
+
+    /// Aggiorna traccia/artista e fa ridisegnare l'anteprima da DWM.
+    pub fn set_info(title: String, artist: String, dark: bool) {
+        if let Ok(mut slot) = info_slot().lock() {
+            if *slot == (title.clone(), artist.clone(), dark) {
+                return;
+            }
+            *slot = (title, artist, dark);
+        }
+        let hwnd = HWND_RAW.load(Ordering::SeqCst);
+        if hwnd != 0 {
+            unsafe {
+                let _ = DwmInvalidateIconicBitmaps(HWND(hwnd as *mut _));
+            }
+        }
+    }
+
+    fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
+        COLORREF((r as u32) | ((g as u32) << 8) | ((b as u32) << 16))
+    }
+
+    /// Disegna la bitmap richiesta da DWM: solo titolo e artista, centrati,
+    /// su fondo coerente col tema. Niente interfaccia.
+    unsafe fn make_bitmap(target_w: i32, target_h: i32) -> Option<HBITMAP> {
+        let (title, artist, dark) = info_slot().lock().ok()?.clone();
+        let (tw, th) = (target_w.max(80), target_h.max(50));
+
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: tw,
+                biHeight: -th, // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: 0, // BI_RGB
+                ..Default::default()
+            },
+            bmiColors: [RGBQUAD::default()],
+        };
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        let bitmap = CreateDIBSection(None, &mut info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+        let dc = CreateCompatibleDC(None);
+        if dc.is_invalid() {
+            let _ = DeleteObject(bitmap);
+            return None;
+        }
+        let old_bitmap = SelectObject(dc, bitmap);
+
+        // Fondo del tema + sottile barra di accento in alto.
+        let (bg, fg, muted) = if dark {
+            (rgb(17, 19, 23), rgb(240, 242, 245), rgb(150, 155, 165))
+        } else {
+            (rgb(244, 246, 250), rgb(25, 28, 34), rgb(96, 102, 112))
+        };
+        let brush = CreateSolidBrush(bg);
+        let full = RECT {
+            left: 0,
+            top: 0,
+            right: tw,
+            bottom: th,
+        };
+        FillRect(dc, &full, brush);
+        let _ = DeleteObject(brush);
+        let accent = CreateSolidBrush(rgb(58, 140, 235));
+        let bar = RECT {
+            left: 0,
+            top: 0,
+            right: tw,
+            bottom: (th / 36).max(3),
+        };
+        FillRect(dc, &bar, accent);
+        let _ = DeleteObject(accent);
+
+        SetBkMode(dc, TRANSPARENT);
+        let pad = (tw / 14).max(8);
+        let has_artist = !artist.trim().is_empty();
+
+        // Titolo: grande e in grassetto, al massimo due righe.
+        let title_h = (th as f32 * if has_artist { 0.30 } else { 0.36 }) as i32;
+        let font = CreateFontW(
+            -title_h.max(12),
+            0,
+            0,
+            0,
+            700, // grassetto
+            0,
+            0,
+            0,
+            1, // DEFAULT_CHARSET
+            0,
+            0,
+            5, // CLEARTYPE_QUALITY
+            0,
+            &HSTRING::from("Segoe UI"),
+        );
+        let old_font = SelectObject(dc, font);
+        SetTextColor(dc, fg);
+        let mut title_rect = RECT {
+            left: pad,
+            top: if has_artist { th / 8 } else { th / 5 },
+            right: tw - pad,
+            bottom: if has_artist { th * 5 / 8 } else { th * 4 / 5 },
+        };
+        let mut title_w: Vec<u16> = title.encode_utf16().collect();
+        DrawTextW(
+            dc,
+            &mut title_w,
+            &mut title_rect,
+            DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS,
+        );
+        SelectObject(dc, old_font);
+        let _ = DeleteObject(font);
+
+        // Artista: piu piccolo e attenuato, una riga.
+        if has_artist {
+            let artist_h = (th as f32 * 0.20) as i32;
+            let font = CreateFontW(
+                -artist_h.max(10),
+                0,
+                0,
+                0,
+                400,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                5,
+                0,
+                &HSTRING::from("Segoe UI"),
+            );
+            let old_font = SelectObject(dc, font);
+            SetTextColor(dc, muted);
+            let mut artist_rect = RECT {
+                left: pad,
+                top: th * 5 / 8,
+                right: tw - pad,
+                bottom: th - th / 10,
+            };
+            let mut artist_w: Vec<u16> = artist.encode_utf16().collect();
+            DrawTextW(
+                dc,
+                &mut artist_w,
+                &mut artist_rect,
+                DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
+            );
+            SelectObject(dc, old_font);
+            let _ = DeleteObject(font);
+        }
+
+        SelectObject(dc, old_bitmap);
+        let _ = DeleteDC(dc);
+        Some(bitmap)
+    }
+
+    unsafe extern "system" fn wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_DWMSENDICONICTHUMBNAIL => {
+                // Attenzione: x e y sono invertiti in questo messaggio.
+                let width = ((lparam.0 >> 16) & 0xffff) as i32;
+                let height = (lparam.0 & 0xffff) as i32;
+                if let Some(bitmap) = make_bitmap(width, height) {
+                    let _ = DwmSetIconicThumbnail(hwnd, bitmap, 0);
+                    let _ = DeleteObject(bitmap);
+                }
+                LRESULT(0)
+            }
+            WM_DWMSENDICONICLIVEPREVIEWBITMAP => {
+                if let Some(bitmap) = make_bitmap(560, 320) {
+                    let _ = DwmSetIconicLivePreviewBitmap(hwnd, bitmap, None, 0);
+                    let _ = DeleteObject(bitmap);
+                }
+                LRESULT(0)
+            }
+            _ => {
+                let old = OLD_PROC.load(Ordering::SeqCst);
+                let proc: WNDPROC = std::mem::transmute(old);
+                CallWindowProcW(proc, hwnd, msg, wparam, lparam)
+            }
+        }
+    }
+
+    /// Installa l'anteprima personalizzata sulla finestra principale.
+    pub fn install(hwnd_raw: isize) {
+        if hwnd_raw == 0 || OLD_PROC.load(Ordering::SeqCst) != 0 {
+            return;
+        }
+        HWND_RAW.store(hwnd_raw, Ordering::SeqCst);
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut _);
+            let old = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, wnd_proc as *const () as usize as isize);
+            OLD_PROC.store(old, Ordering::SeqCst);
+            let yes: i32 = 1;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_HAS_ICONIC_BITMAP,
+                &yes as *const i32 as *const core::ffi::c_void,
+                4,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_FORCE_ICONIC_REPRESENTATION,
+                &yes as *const i32 as *const core::ffi::c_void,
+                4,
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Tema e stile
 // ---------------------------------------------------------------------------
 
@@ -446,8 +1434,6 @@ fn muted(dark: bool) -> Color32 {
     }
 }
 
-/// Applica un aspetto curato: angoli arrotondati, tipografia più ariosa,
-/// colori di accento coerenti in entrambi i temi.
 fn apply_style(ctx: &egui::Context, dark: bool) {
     let mut style = (*ctx.style()).clone();
     let mut v = if dark {
@@ -503,7 +1489,7 @@ fn apply_style(ctx: &egui::Context, dark: bool) {
     style.visuals = v;
     style.spacing.item_spacing = Vec2::new(8.0, 6.0);
     style.spacing.button_padding = Vec2::new(10.0, 4.0);
-    style.spacing.slider_width = 180.0;
+    style.spacing.slider_width = 110.0;
     style.spacing.scroll.bar_width = 8.0;
 
     style.text_styles = [
@@ -526,21 +1512,37 @@ fn apply_style(ctx: &egui::Context, dark: bool) {
 enum Icon {
     Prev,
     Next,
-    /// Disco: usato per "Mostra solo brano"
     Solo,
-    /// Tre righe: usato per "Mostra playlist"
     Playlist,
-    /// Cerchio con la "i": informazioni sul programma
     Info,
+    Repeat,
+    Volume,
 }
 
-/// Pulsante icona. Ritorna true quando viene cliccato.
-fn icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str, active: bool, size: f32) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-    let fg = ui.visuals().text_color();
+fn icon_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    tooltip: &str,
+    active: bool,
+    enabled: bool,
+    size: f32,
+) -> bool {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), sense);
+    let mut fg = ui.visuals().text_color();
+    if !enabled {
+        fg = fg.gamma_multiply(0.35);
+    }
+    if active {
+        fg = Color32::WHITE;
+    }
     let bg = if active {
-        ui.visuals().selection.bg_fill.gamma_multiply(0.85)
-    } else if resp.hovered() {
+        ACCENT
+    } else if enabled && resp.hovered() {
         ui.visuals().widgets.hovered.weak_bg_fill
     } else {
         Color32::TRANSPARENT
@@ -549,7 +1551,7 @@ fn icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str, active: bool, size:
     let p = ui.painter();
     p.rect_filled(rect, Rounding::same(9.0), bg);
     let c = rect.center();
-    let s = size / 34.0; // scala rispetto al disegno base
+    let s = size / 34.0;
     let v = |x: f32, y: f32| c + Vec2::new(x * s, y * s);
     let stroke = Stroke::new(1.6 * s, fg);
 
@@ -584,46 +1586,98 @@ fn icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str, active: bool, size:
                 p.line_segment([v(-9.0, dy), v(9.0, dy)], stroke);
             }
         }
+        Icon::Repeat => {
+            // Due frecce che si inseguono in un cerchio aperto.
+            let r = 8.0 * s;
+            let pts: Vec<egui::Pos2> = (0..=20)
+                .map(|i| {
+                    let a = -0.4 + i as f32 / 20.0 * (TAU - 1.6);
+                    c + Vec2::new(a.cos(), a.sin()) * r
+                })
+                .collect();
+            p.add(egui::Shape::line(pts, stroke));
+            let tip = c + Vec2::new((-0.4f32).cos(), (-0.4f32).sin()) * r;
+            p.add(egui::Shape::convex_polygon(
+                vec![tip + Vec2::new(4.0 * s, -1.0 * s), tip + Vec2::new(-2.0 * s, -4.0 * s), tip + Vec2::new(-1.0 * s, 3.0 * s)],
+                fg,
+                Stroke::NONE,
+            ));
+        }
+        Icon::Volume => {
+            p.add(egui::Shape::convex_polygon(
+                vec![
+                    v(-9.0, -3.0),
+                    v(-4.0, -3.0),
+                    v(2.0, -8.0),
+                    v(2.0, 8.0),
+                    v(-4.0, 3.0),
+                    v(-9.0, 3.0),
+                ],
+                fg,
+                Stroke::NONE,
+            ));
+            for r in [5.0, 8.5] {
+                let pts: Vec<egui::Pos2> = (0..=10)
+                    .map(|i| {
+                        let a = -0.9 + i as f32 / 10.0 * 1.8;
+                        v(2.0, 0.0) + Vec2::new(a.cos(), a.sin()) * r * s
+                    })
+                    .collect();
+                p.add(egui::Shape::line(pts, stroke));
+            }
+        }
     }
 
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(tooltip)
-        .clicked()
+    let resp = resp.on_hover_text(tooltip);
+    if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+    } else {
+        false
+    }
 }
 
 /// Pulsante principale di riproduzione: cerchio pieno con accento.
-fn play_button(ui: &mut egui::Ui, playing: bool, tooltip: &str) -> bool {
-    let size = 46.0;
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-    let fill = if resp.hovered() {
-        ACCENT_DEEP.linear_multiply(1.0)
+fn play_button(ui: &mut egui::Ui, playing: bool, enabled: bool, tooltip: &str) -> bool {
+    let size = 52.0;
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), sense);
+    let fill = if !enabled {
+        ACCENT.gamma_multiply(0.35)
+    } else if resp.hovered() {
+        ACCENT_DEEP
     } else {
         ACCENT
     };
     let p = ui.painter();
+    p.circle_filled(rect.center() + Vec2::new(0.0, 2.0), size * 0.5, Color32::from_black_alpha(50));
     p.circle_filled(rect.center(), size * 0.5, fill);
     let c = rect.center();
     let v = |x: f32, y: f32| c + Vec2::new(x, y);
     if playing {
-        p.rect_filled(Rect::from_min_max(v(-6.0, -8.0), v(-2.0, 8.0)), 1.5, Color32::WHITE);
-        p.rect_filled(Rect::from_min_max(v(2.0, -8.0), v(6.0, 8.0)), 1.5, Color32::WHITE);
+        p.rect_filled(Rect::from_min_max(v(-7.0, -9.0), v(-2.5, 9.0)), 1.5, Color32::WHITE);
+        p.rect_filled(Rect::from_min_max(v(2.5, -9.0), v(7.0, 9.0)), 1.5, Color32::WHITE);
     } else {
         p.add(egui::Shape::convex_polygon(
-            vec![v(-5.0, -9.0), v(-5.0, 9.0), v(9.0, 0.0)],
+            vec![v(-6.0, -10.0), v(-6.0, 10.0), v(10.0, 0.0)],
             Color32::WHITE,
             Stroke::NONE,
         ));
     }
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(tooltip)
-        .clicked()
+    let resp = resp.on_hover_text(tooltip);
+    if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+    } else {
+        false
+    }
 }
 
-// ---------------------------------------------------------------------------
-// Barra di avanzamento cliccabile
-// ---------------------------------------------------------------------------
-
-/// Disegna la barra e ritorna (frazione trascinata in corso, frazione da applicare).
+/// Barra di avanzamento cliccabile e trascinabile.
 fn seek_bar(
     ui: &mut egui::Ui,
     shown: f32,
@@ -640,7 +1694,10 @@ fn seek_bar(
     let p = ui.painter();
 
     let hot = resp.hovered() || resp.dragged();
-    let bar = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), if hot { 8.0 } else { 6.0 }));
+    let bar = Rect::from_center_size(
+        rect.center(),
+        Vec2::new(rect.width(), if hot { 8.0 } else { 6.0 }),
+    );
     p.rect_filled(bar, Rounding::same(4.0), track_bg);
     let filled = Rect::from_min_size(bar.min, Vec2::new(bar.width() * shown, bar.height()));
     p.rect_filled(filled, Rounding::same(4.0), ACCENT);
@@ -675,50 +1732,64 @@ struct App {
     init_error: Option<PlayerError>,
     tracks: Vec<Track>,
     current: Option<usize>,
-    show_list: bool,
-    dark: bool,
-    lang: Lang,
+    settings: Settings,
     applied_lang: Option<Lang>,
     show_settings: bool,
+    show_info: bool,
     angle: f32,
     last_frame: Instant,
     message: Option<String>,
     cover_tex: Option<egui::TextureHandle>,
     cover_for: Option<usize>,
     seek_drag: Option<f32>,
-    show_info: bool,
+    update_state: UpdateState,
+    update_rx: Option<Receiver<UpdateState>>,
 }
 
 impl App {
-    fn new() -> Self {
-        let (player, init_error) = match Player::new() {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let settings = Settings::load();
+        let (player, init_error) = match Player::new(settings.volume) {
             Ok(p) => (Some(p), None),
             Err(e) => (None, Some(e)),
         };
+
+        #[cfg(windows)]
+        {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let Ok(handle) = cc.window_handle() {
+                if let RawWindowHandle::Win32(win32) = handle.as_raw() {
+                    thumbnail::install(win32.hwnd.get());
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = cc;
+
         let mut app = Self {
             player,
             init_error,
             tracks: Vec::new(),
             current: None,
-            show_list: true,
-            dark: true,
-            lang: Lang::It,
+            settings,
             applied_lang: None,
             show_settings: false,
+            show_info: false,
             angle: 0.0,
             last_frame: Instant::now(),
             message: None,
             cover_tex: None,
             cover_for: None,
             seek_drag: None,
-            show_info: false,
+            update_state: UpdateState::Idle,
+            update_rx: None,
         };
         app.open_from_args();
         app
     }
 
     fn tr(&self) -> &'static Tr {
-        self.lang.tr()
+        self.settings.lang.tr()
     }
 
     fn error_text(&self, err: PlayerError, path: Option<&Path>) -> String {
@@ -729,12 +1800,13 @@ impl App {
                 Some(p) => format!("{}: {}", t.err_missing_file, p.display()),
                 None => t.err_missing_file.to_string(),
             },
-            PlayerError::Ffmpeg => t.err_ffmpeg.to_string(),
             PlayerError::Playback => t.err_playback.to_string(),
+            PlayerError::Drm => t.err_drm.to_string(),
+            PlayerError::CodecMissing => t.err_codec.to_string(),
+            PlayerError::Unsupported => t.err_unsupported.to_string(),
         }
     }
 
-    /// Apre i file passati da Windows (doppio clic su un file audio associato).
     fn open_from_args(&mut self) {
         let paths: Vec<PathBuf> = std::env::args_os()
             .skip(1)
@@ -750,35 +1822,43 @@ impl App {
         self.play_index(0);
     }
 
+    fn add_paths(&mut self, paths: Vec<PathBuf>) {
+        let exts = all_exts();
+        let before = self.tracks.len();
+        for path in paths {
+            if path.is_file() && exts.contains(&ext_of(&path).as_str()) {
+                self.tracks.push(read_track(path));
+            }
+        }
+        if self.current.is_none() && self.tracks.len() > before {
+            self.play_index(before);
+        }
+    }
+
     fn add_files(&mut self) {
-        let exts: Vec<&str> = NATIVE_EXTS
-            .iter()
-            .chain(FFMPEG_EXTS.iter())
-            .copied()
-            .collect();
+        let exts = all_exts();
         if let Some(paths) = rfd::FileDialog::new()
             .add_filter(self.tr().audio_filter, &exts[..])
             .pick_files()
         {
-            for path in paths {
-                self.tracks.push(read_track(path));
-            }
-            if self.current.is_none() && !self.tracks.is_empty() {
-                self.play_index(0);
-            }
+            self.add_paths(paths);
         }
     }
 
     fn play_index(&mut self, index: usize) {
+        if index >= self.tracks.len() {
+            return;
+        }
+        // Il brano selezionato resta selezionato anche se la riproduzione
+        // fallisce: prima il titolo restava "Nessun brano" (difetto noto).
+        self.current = Some(index);
+        self.cover_for = None;
         let result = match self.player.as_mut() {
             Some(player) => player.load(&self.tracks[index]),
             None => return,
         };
         match result {
-            Ok(()) => {
-                self.current = Some(index);
-                self.message = None;
-            }
+            Ok(()) => self.message = None,
             Err(e) => {
                 let path = self.tracks[index].path.clone();
                 self.message = Some(self.error_text(e, Some(&path)));
@@ -786,13 +1866,10 @@ impl App {
         }
     }
 
-    /// Salta a una posizione del brano corrente.
     fn seek(&mut self, target: Duration) {
         let Some(idx) = self.current else {
             return;
         };
-        let path = self.tracks[idx].path.clone();
-        let duration = self.tracks[idx].duration;
         let seeked = self
             .player
             .as_mut()
@@ -801,11 +1878,24 @@ impl App {
             return;
         }
         let result = match self.player.as_mut() {
-            Some(player) => player.load_at(&path, duration, target),
+            Some(player) => player.load_at_track(&self.tracks[idx], target),
             None => return,
         };
         if let Err(e) = result {
+            let path = self.tracks[idx].path.clone();
             self.message = Some(self.error_text(e, Some(&path)));
+        }
+    }
+
+    /// Avanzamento automatico a fine brano, rispettando l'opzione Ripeti.
+    fn advance(&mut self) {
+        let Some(idx) = self.current else {
+            return;
+        };
+        if idx + 1 < self.tracks.len() {
+            self.play_index(idx + 1);
+        } else if self.settings.repeat && !self.tracks.is_empty() {
+            self.play_index(0);
         }
     }
 
@@ -850,10 +1940,13 @@ impl App {
 
 fn fmt_time(d: Duration) -> String {
     let s = d.as_secs();
-    format!("{:02}:{:02}", s / 60, s % 60)
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60)
+    } else {
+        format!("{:02}:{:02}", s / 60, s % 60)
+    }
 }
 
-/// Decodifica la copertina e la carica come texture quadrata.
 fn load_cover(ctx: &egui::Context, bytes: &[u8]) -> Option<egui::TextureHandle> {
     let img = image::load_from_memory(bytes).ok()?;
     let img = img
@@ -864,7 +1957,6 @@ fn load_cover(ctx: &egui::Context, bytes: &[u8]) -> Option<egui::TextureHandle> 
     Some(ctx.load_texture("cover", color, egui::TextureOptions::LINEAR))
 }
 
-/// Disegna la copertina come disco circolare che ruota con il vinile.
 fn draw_cover_disc(p: &egui::Painter, tex: egui::TextureId, c: egui::Pos2, r: f32, angle: f32) {
     use egui::epaint::Vertex;
     const N: usize = 64;
@@ -877,7 +1969,6 @@ fn draw_cover_disc(p: &egui::Painter, tex: egui::TextureId, c: egui::Pos2, r: f3
     });
     for i in 0..=N {
         let t = i as f32 / N as f32 * TAU;
-        // La posizione ruota con angle, la UV resta fissa: l'immagine gira col disco.
         let rot = t + angle;
         mesh.vertices.push(Vertex {
             pos: c + Vec2::new(rot.cos(), rot.sin()) * r,
@@ -903,28 +1994,30 @@ fn draw_vinyl(
     let c = rect.center();
     let r = size * 0.5;
 
-    // Ombra morbida sotto il disco
-    p.circle_filled(c + Vec2::new(0.0, r * 0.06), r, Color32::from_black_alpha(if dark { 90 } else { 30 }));
-    p.circle_filled(c + Vec2::new(0.0, r * 0.02), r, Color32::from_black_alpha(if dark { 60 } else { 18 }));
+    p.circle_filled(
+        c + Vec2::new(0.0, r * 0.06),
+        r,
+        Color32::from_black_alpha(if dark { 90 } else { 30 }),
+    );
+    p.circle_filled(
+        c + Vec2::new(0.0, r * 0.02),
+        r,
+        Color32::from_black_alpha(if dark { 60 } else { 18 }),
+    );
 
-    // Corpo del disco
     let body = if dark {
         Color32::from_gray(21)
     } else {
         Color32::from_gray(38)
     };
     p.circle_filled(c, r, body);
-
-    // Bordo luminoso
     p.circle_stroke(c, r - 1.0, Stroke::new(1.0_f32, Color32::from_white_alpha(26)));
 
-    // Solchi fissi
     for k in 1..=8 {
         let rr = r * (0.36 + 0.07 * k as f32);
         p.circle_stroke(c, rr, Stroke::new(1.0_f32, Color32::from_white_alpha(14)));
     }
 
-    // Riflessi che ruotano: sono ciò che rende visibile la rotazione
     for k in 0..3 {
         let a = angle + k as f32 * TAU / 3.0;
         let dir = Vec2::new(a.cos(), a.sin());
@@ -934,7 +2027,6 @@ fn draw_vinyl(
         );
     }
 
-    // Etichetta: copertina se presente, altrimenti colore di accento
     match cover {
         Some(tex) => draw_cover_disc(p, tex.id(), c, r * 0.32, angle),
         None => {
@@ -943,19 +2035,67 @@ fn draw_vinyl(
         }
     }
 
-    // Puntino che gira sull'etichetta
     let dot = c + Vec2::new(angle.cos(), angle.sin()) * r * 0.20;
     p.circle_filled(dot, r * 0.035, Color32::WHITE);
-    p.circle_filled(c, r * 0.04, Color32::BLACK); // foro del perno
+    p.circle_filled(c, r * 0.04, Color32::BLACK);
 }
 
-/// Bottone pieno usato per le donazioni e i link esterni.
+/// Bottone pieno per donazioni e link esterni.
+
+/// Finestra modale centrata (Area in primo piano): titolo, chiusura, contenuto.
+fn modal(
+    ctx: &egui::Context,
+    id: &str,
+    title: &str,
+    width: f32,
+    dark: bool,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) -> bool {
+    let mut open = true;
+    egui::Area::new(egui::Id::new(id))
+        .order(egui::Order::Foreground)
+        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            egui::Frame::none()
+                .fill(if dark {
+                    Color32::from_rgb(30, 33, 40)
+                } else {
+                    Color32::WHITE
+                })
+                .stroke(Stroke::new(
+                    1.0_f32,
+                    if dark {
+                        Color32::from_rgb(62, 68, 80)
+                    } else {
+                        Color32::from_rgb(205, 212, 222)
+                    },
+                ))
+                .rounding(Rounding::same(12.0))
+                .inner_margin(egui::Margin::same(16.0))
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(title).size(16.0).strong());
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.button(RichText::new("×").size(16.0)).clicked() {
+                                    open = false;
+                                }
+                            },
+                        );
+                    });
+                    ui.add_space(8.0);
+                    add_contents(ui);
+                });
+        });
+    open
+}
+
 fn pill_link(ui: &mut egui::Ui, label: &str, url: &str, fill: Color32) {
-    let galley = ui.painter().layout_no_wrap(
-        label.to_string(),
-        FontId::proportional(15.0),
-        Color32::WHITE,
-    );
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), FontId::proportional(15.0), Color32::WHITE);
     let size = galley.size() + Vec2::new(30.0, 16.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let bg = if resp.hovered() {
@@ -975,8 +2115,8 @@ fn pill_link(ui: &mut egui::Ui, label: &str, url: &str, fill: Color32) {
     }
 }
 
-/// Controllo segmentato per le scelte delle impostazioni.
-fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, options: &[(T, &str)]) {
+fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, options: &[(T, &str)]) -> bool {
+    let mut changed = false;
     ui.horizontal(|ui| {
         for (value, label) in options {
             let selected = *current == *value;
@@ -994,96 +2134,53 @@ fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, options: &
                 })
                 .rounding(Rounding::same(9.0))
                 .min_size(Vec2::new(108.0, 28.0));
-            if ui.add(button).clicked() {
+            if ui.add(button).clicked() && !selected {
                 *current = *value;
+                changed = true;
             }
         }
     });
-}
-
-/// Finestra delle impostazioni: tema e lingua.
-fn settings_window(ctx: &egui::Context, open: &mut bool, dark: &mut bool, lang: &mut Lang) {
-    let t = lang.tr();
-    egui::Window::new(t.settings)
-        .open(open)
-        .collapsible(false)
-        .resizable(false)
-        .default_width(310.0)
-        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-        .show(ctx, |ui| {
-            ui.add_space(2.0);
-            ui.label(RichText::new(t.appearance).size(15.0).strong());
-            ui.add_space(4.0);
-            segmented(
-                ui,
-                dark,
-                &[(true, t.theme_dark), (false, t.theme_light)],
-            );
-            ui.add_space(12.0);
-            ui.separator();
-            ui.add_space(10.0);
-            ui.label(RichText::new(t.language).size(15.0).strong());
-            ui.add_space(4.0);
-            segmented(ui, lang, &[(Lang::It, "Italiano"), (Lang::En, "English")]);
-            ui.add_space(6.0);
-            ui.label(RichText::new(t.language_hint).small().weak());
-            ui.add_space(4.0);
-        });
-}
-
-/// Finestra "Informazioni", aperta dal pulsante con la "i".
-fn info_window(ctx: &egui::Context, open: &mut bool, lang: Lang) {
-    let t = lang.tr();
-    egui::Window::new(t.about)
-        .open(open)
-        .collapsible(false)
-        .resizable(false)
-        .default_width(400.0)
-        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-        .show(ctx, |ui| {
-            ui.add_space(2.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(t.app_name).size(19.0).strong());
-                ui.label(RichText::new(format!("v{VERSION}")).color(ACCENT).strong().size(15.0));
-            });
-            ui.add_space(8.0);
-            ui.label(t.about_desc);
-            ui.add_space(8.0);
-            ui.label(RichText::new(t.about_author).weak());
-            ui.add_space(14.0);
-
-            egui::Frame::none()
-                .fill(Color32::from_black_alpha(0))
-                .show(ui, |ui| {
-                    ui.label(t.donate_text);
-                    ui.add_space(10.0);
-                    pill_link(ui, t.donate_button, DONATE_URL, PAYPAL);
-                });
-
-            ui.add_space(14.0);
-            ui.separator();
-            ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(t.source_code).weak());
-                ui.hyperlink_to(HOMEPAGE, HOMEPAGE);
-            });
-            ui.add_space(2.0);
-        });
+    changed
 }
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        apply_style(ctx, self.dark);
+        apply_style(ctx, self.settings.dark);
+        let dark = self.settings.dark;
 
-        // Titolo della finestra allineato alla lingua scelta
-        if self.applied_lang != Some(self.lang) {
-            self.applied_lang = Some(self.lang);
+        if self.applied_lang != Some(self.settings.lang) {
+            self.applied_lang = Some(self.settings.lang);
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(
                 self.tr().window_title.to_string(),
             ));
         }
 
-        // Ricarica la copertina solo quando cambia il brano
+        // Anteprima barra applicazioni: solo traccia e artista (scelta di Jos).
+        #[cfg(windows)]
+        {
+            let (title, artist) = match self.current {
+                Some(i) => (
+                    self.track_title(i),
+                    self.tracks[i].artist.clone().unwrap_or_default(),
+                ),
+                None => (self.tr().app_name.to_string(), String::new()),
+            };
+            thumbnail::set_info(title, artist, dark);
+        }
+
+        // Trascina e rilascia file audio sulla finestra.
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        });
+        if !dropped.is_empty() {
+            self.add_paths(dropped);
+        }
+        let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
+
         if self.cover_for != self.current {
             self.cover_for = self.current;
             self.cover_tex = self
@@ -1092,7 +2189,6 @@ impl eframe::App for App {
                 .and_then(|bytes| load_cover(ctx, bytes));
         }
 
-        // Tempo trascorso dall'ultimo frame
         let now = Instant::now();
         let dt = now.duration_since(self.last_frame).as_secs_f32();
         self.last_frame = now;
@@ -1106,15 +2202,23 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
 
-        // Passa al brano successivo quando il precedente finisce
         if self.current.is_some() && self.player.as_ref().map_or(false, |p| p.is_finished()) {
-            self.next();
+            self.advance();
         }
 
-        // Barra spaziatrice: play/pausa
         if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
             if let Some(p) = self.player.as_mut() {
                 p.toggle();
+            }
+        }
+
+        // Esito del controllo aggiornamenti.
+        if let Some(rx) = &self.update_rx {
+            if let Ok(state) = rx.try_recv() {
+                self.update_state = state;
+                self.update_rx = None;
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(200));
             }
         }
 
@@ -1139,32 +2243,31 @@ impl eframe::App for App {
                         self.show_settings = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (icon, tip) = if self.show_list {
+                        let (icon, tip) = if self.settings.show_list {
                             (Icon::Solo, self.tr().show_solo)
                         } else {
                             (Icon::Playlist, self.tr().show_playlist)
                         };
-                        if icon_button(ui, icon, tip, !self.show_list, 28.0) {
-                            self.show_list = !self.show_list;
+                        if icon_button(ui, icon, tip, !self.settings.show_list, true, 28.0) {
+                            self.settings.show_list = !self.settings.show_list;
+                            self.settings.save();
                         }
-                        if icon_button(ui, Icon::Info, self.tr().about, self.show_info, 28.0) {
+                        if icon_button(ui, Icon::Info, self.tr().about, self.show_info, true, 28.0)
+                        {
                             self.show_info = !self.show_info;
                         }
                     });
                 });
             });
 
-        settings_window(ctx, &mut self.show_settings, &mut self.dark, &mut self.lang);
-        info_window(ctx, &mut self.show_info, self.lang);
-
-        // Playlist a destra
-        if self.show_list {
+        // Playlist a destra.
+        if self.settings.show_list {
             egui::SidePanel::right("playlist")
                 .resizable(true)
-                .default_width(250.0)
+                .default_width(262.0)
                 .frame(
                     egui::Frame::none()
-                        .fill(if self.dark {
+                        .fill(if dark {
                             Color32::from_rgb(21, 23, 28)
                         } else {
                             Color32::from_rgb(250, 251, 253)
@@ -1172,7 +2275,20 @@ impl eframe::App for App {
                         .inner_margin(egui::Margin::symmetric(10.0, 8.0)),
                 )
                 .show(ctx, |ui| {
-                    ui.label(RichText::new(self.tr().playlist).size(16.0).strong());
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(self.tr().playlist).size(16.0).strong());
+                        if !self.tracks.is_empty() {
+                            ui.label(
+                                RichText::new(
+                                    self.tr()
+                                        .tracks_count
+                                        .replace("{n}", &self.tracks.len().to_string()),
+                                )
+                                .small()
+                                .color(muted(dark)),
+                            );
+                        }
+                    });
                     ui.add_space(6.0);
                     if self.tracks.is_empty() {
                         ui.label(RichText::new(self.tr().playlist_empty).weak());
@@ -1183,16 +2299,68 @@ impl eframe::App for App {
                         .show(ui, |ui| {
                             for i in 0..self.tracks.len() {
                                 let selected = self.current == Some(i);
-                                let text = match &self.tracks[i].artist {
-                                    Some(a) => format!("{a} — {}", self.track_title(i)),
-                                    None => self.track_title(i),
+                                let row_h = 34.0;
+                                let (rect, resp) = ui.allocate_exact_size(
+                                    Vec2::new(ui.available_width(), row_h),
+                                    Sense::click(),
+                                );
+                                let bg = if selected {
+                                    ACCENT.gamma_multiply(if dark { 0.32 } else { 0.18 })
+                                } else if resp.hovered() {
+                                    ui.visuals().widgets.hovered.weak_bg_fill
+                                } else {
+                                    Color32::TRANSPARENT
                                 };
-                                if ui
-                                    .selectable_label(selected, RichText::new(text).size(13.0))
+                                let p = ui.painter();
+                                p.rect_filled(rect, Rounding::same(8.0), bg);
+                                if selected {
+                                    p.rect_filled(
+                                        Rect::from_min_size(
+                                            rect.min + Vec2::new(0.0, 6.0),
+                                            Vec2::new(3.0, row_h - 12.0),
+                                        ),
+                                        Rounding::same(2.0),
+                                        ACCENT,
+                                    );
+                                }
+                                let title = self.track_title(i);
+                                let subtitle = self.tracks[i]
+                                    .artist
+                                    .clone()
+                                    .unwrap_or_default();
+                                let text_color = ui.visuals().text_color();
+                                p.text(
+                                    rect.min + Vec2::new(10.0, 4.0),
+                                    Align2::LEFT_TOP,
+                                    &title,
+                                    FontId::proportional(13.0),
+                                    if selected { ACCENT } else { text_color },
+                                );
+                                if !subtitle.is_empty() {
+                                    p.text(
+                                        rect.min + Vec2::new(10.0, 19.0),
+                                        Align2::LEFT_TOP,
+                                        &subtitle,
+                                        FontId::proportional(11.0),
+                                        muted(dark),
+                                    );
+                                }
+                                if let Some(d) = self.tracks[i].duration {
+                                    p.text(
+                                        rect.max - Vec2::new(8.0, 9.0),
+                                        Align2::RIGHT_TOP,
+                                        fmt_time(d),
+                                        FontId::proportional(11.0),
+                                        muted(dark),
+                                    );
+                                }
+                                if resp
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
                                     .clicked()
                                 {
                                     clicked = Some(i);
                                 }
+                                ui.add_space(2.0);
                             }
                         });
                     if let Some(i) = clicked {
@@ -1205,19 +2373,21 @@ impl eframe::App for App {
             ui.vertical_centered(|ui| {
                 ui.add_space(6.0);
                 let avail = ui.available_height();
-                let size = (avail - 150.0)
+                let size = (avail - 196.0)
                     .min(ui.available_width() - 24.0)
-                    .clamp(120.0, 300.0);
-                draw_vinyl(ui, self.angle, size, self.dark, self.cover_tex.as_ref());
+                    .clamp(110.0, 300.0);
+                draw_vinyl(ui, self.angle, size, dark, self.cover_tex.as_ref());
 
                 ui.add_space(10.0);
                 ui.label(RichText::new(self.title()).size(19.0).strong());
                 if let Some(a) = self.artist() {
-                    ui.label(RichText::new(a).size(14.0).color(muted(self.dark)));
+                    ui.label(RichText::new(a).size(14.0).color(muted(dark)));
+                } else {
+                    ui.label(RichText::new(" ").size(14.0));
                 }
-                ui.add_space(8.0);
+                ui.add_space(6.0);
 
-                // Avanzamento: cliccabile e trascinabile
+                // Tempi ai lati della barra di avanzamento.
                 let (played, total) = self
                     .player
                     .as_ref()
@@ -1230,49 +2400,89 @@ impl eframe::App for App {
                     _ => 0.0,
                 };
                 let shown = self.seek_drag.unwrap_or(frac_now);
-                let bar_w = (ui.available_width() - 40.0).clamp(160.0, 280.0);
-                let (dragging, commit) = seek_bar(ui, shown, self.seek_drag, bar_w, self.dark);
-                self.seek_drag = dragging;
-                if let (Some(f), Some(t)) = (commit, total) {
-                    self.seek(Duration::from_secs_f32(t.as_secs_f32() * f));
-                }
-
+                let shown_time = match (self.seek_drag, total) {
+                    (Some(f), Some(t)) => Duration::from_secs_f32(t.as_secs_f32() * f),
+                    _ => played,
+                };
                 let total_str = total.map_or("--:--".to_string(), fmt_time);
-                ui.label(
-                    RichText::new(format!("{} / {}", fmt_time(played), total_str))
-                        .size(13.0)
-                        .color(muted(self.dark)),
-                );
-
-                // Comandi con icone
-                ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     let w = ui.available_width();
-                    ui.add_space(((w - 170.0) / 2.0).max(0.0));
-                    if icon_button(ui, Icon::Prev, self.tr().prev, false, 36.0) {
+                    let bar_w = (w - 150.0).clamp(140.0, 260.0);
+                    ui.add_space(((w - bar_w - 110.0) / 2.0).max(0.0));
+                    ui.label(
+                        RichText::new(fmt_time(shown_time))
+                            .size(12.0)
+                            .color(muted(dark)),
+                    );
+                    let (dragging, commit) = seek_bar(ui, shown, self.seek_drag, bar_w, dark);
+                    self.seek_drag = dragging;
+                    if let (Some(f), Some(t)) = (commit, total) {
+                        self.seek(Duration::from_secs_f32(t.as_secs_f32() * f));
+                    }
+                    ui.label(RichText::new(total_str).size(12.0).color(muted(dark)));
+                });
+
+                // Comandi: precedente, play/pausa, successivo, ripeti, volume.
+                ui.add_space(6.0);
+                let has_tracks = !self.tracks.is_empty();
+                ui.horizontal(|ui| {
+                    let w = ui.available_width();
+                    ui.add_space(((w - 210.0) / 2.0).max(0.0));
+                    if icon_button(ui, Icon::Prev, self.tr().prev, false, has_tracks, 38.0) {
                         self.prev();
                     }
                     let is_playing = self.player.as_ref().map_or(false, |p| p.is_playing());
-                    let (tip, icon_playing) = if is_playing {
-                        (self.tr().pause, true)
+                    let tip = if is_playing {
+                        self.tr().pause
                     } else {
-                        (self.tr().play, false)
+                        self.tr().play
                     };
-                    if play_button(ui, icon_playing, tip) {
+                    if play_button(ui, is_playing, has_tracks, tip) {
                         if self.current.is_some() {
                             if let Some(p) = self.player.as_mut() {
                                 p.toggle();
                             }
-                        } else if !self.tracks.is_empty() {
+                        } else if has_tracks {
                             self.play_index(0);
                         }
                     }
-                    if icon_button(ui, Icon::Next, self.tr().next, false, 36.0) {
+                    if icon_button(ui, Icon::Next, self.tr().next, false, has_tracks, 38.0) {
                         self.next();
+                    }
+                    if icon_button(
+                        ui,
+                        Icon::Repeat,
+                        self.tr().repeat,
+                        self.settings.repeat,
+                        true,
+                        34.0,
+                    ) {
+                        self.settings.repeat = !self.settings.repeat;
+                        self.settings.save();
                     }
                 });
 
-                ui.add_space(6.0);
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    let w = ui.available_width();
+                    ui.add_space(((w - 170.0) / 2.0).max(0.0));
+                    let _ = icon_button(ui, Icon::Volume, self.tr().volume, false, false, 26.0);
+                    let mut volume = self.settings.volume;
+                    let slider = egui::Slider::new(&mut volume, 0.0..=1.0)
+                        .show_value(false)
+                        .trailing_fill(true);
+                    if ui.add(slider).changed() {
+                        self.settings.volume = volume;
+                        if let Some(p) = self.player.as_mut() {
+                            p.set_volume(volume);
+                        }
+                    }
+                    if ui.input(|i| i.pointer.any_released()) {
+                        self.settings.save();
+                    }
+                });
+
+                ui.add_space(4.0);
                 if let Some(msg) = &self.message {
                     ui.colored_label(ERROR, msg);
                 }
@@ -1281,10 +2491,137 @@ impl eframe::App for App {
                 }
             });
         });
+
+        // Finestra Impostazioni.
+        if self.show_settings {
+            let t = self.tr();
+            let mut changed = false;
+            let open = modal(ctx, "impostazioni", t.settings, 310.0, dark, |ui| {
+                    ui.add_space(2.0);
+                    ui.label(RichText::new(t.appearance).size(15.0).strong());
+                    ui.add_space(4.0);
+                    changed |= segmented(
+                        ui,
+                        &mut self.settings.dark,
+                        &[(true, t.theme_dark), (false, t.theme_light)],
+                    );
+                    ui.add_space(12.0);
+                    ui.separator();
+                    ui.add_space(10.0);
+                    ui.label(RichText::new(t.language).size(15.0).strong());
+                    ui.add_space(4.0);
+                    changed |= segmented(
+                        ui,
+                        &mut self.settings.lang,
+                        &[(Lang::It, "Italiano"), (Lang::En, "English")],
+                    );
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(t.language_hint).small().weak());
+                    ui.add_space(4.0);
+            });
+            self.show_settings = open;
+            if changed {
+                self.settings.save();
+            }
+        }
+
+        // Finestra Informazioni: aggiornamenti + donazioni.
+        if self.show_info {
+            let t = self.tr();
+            let open = modal(ctx, "informazioni", t.about, 410.0, dark, |ui| {
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(t.app_name).size(19.0).strong());
+                        ui.label(
+                            RichText::new(format!("v{VERSION}"))
+                                .color(ACCENT)
+                                .strong()
+                                .size(15.0),
+                        );
+                    });
+                    ui.add_space(8.0);
+                    ui.label(t.about_desc);
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(t.about_author).weak());
+                    ui.add_space(14.0);
+
+                    let checking = matches!(self.update_state, UpdateState::Checking);
+                    let button = egui::Button::new(RichText::new(t.check_updates).size(14.0))
+                        .min_size(Vec2::new(220.0, 34.0))
+                        .rounding(Rounding::same(9.0));
+                    if ui.add_enabled(!checking, button).clicked() {
+                        self.update_state = UpdateState::Checking;
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        self.update_rx = Some(rx);
+                        spawn_update_check(tx);
+                    }
+                    ui.add_space(6.0);
+                    match &self.update_state {
+                        UpdateState::Idle => {}
+                        UpdateState::Checking => {
+                            ui.label(RichText::new(t.checking).weak());
+                        }
+                        UpdateState::UpToDate => {
+                            ui.label(RichText::new(t.up_to_date).color(ACCENT));
+                        }
+                        UpdateState::Available(v) => {
+                            ui.label(
+                                RichText::new(t.update_available.replace("{v}", v))
+                                    .color(ACCENT)
+                                    .strong(),
+                            );
+                            ui.add_space(4.0);
+                            pill_link(ui, t.open_release, RELEASES_URL, ACCENT);
+                        }
+                        UpdateState::Failed => {
+                            ui.colored_label(ERROR, t.update_failed);
+                        }
+                    }
+
+                    ui.add_space(14.0);
+                    ui.separator();
+                    ui.add_space(10.0);
+                    ui.label(t.donate_text);
+                    ui.add_space(10.0);
+                    pill_link(ui, t.donate_button, DONATE_URL, PAYPAL);
+
+                    ui.add_space(14.0);
+                    ui.separator();
+                    ui.add_space(8.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(t.source_code).weak());
+                        ui.hyperlink_to(HOMEPAGE, HOMEPAGE);
+                    });
+                    ui.add_space(2.0);
+            });
+            self.show_info = open;
+        }
+
+        // Velo durante il trascinamento di file sulla finestra.
+        if hovering {
+            let screen = ctx.screen_rect();
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("drop_overlay"),
+            ));
+            painter.rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(120));
+            painter.rect_stroke(
+                screen.shrink(14.0),
+                Rounding::same(14.0),
+                Stroke::new(2.0_f32, ACCENT),
+            );
+            painter.text(
+                screen.center(),
+                Align2::CENTER_CENTER,
+                self.tr().drop_hint,
+                FontId::proportional(18.0),
+                Color32::WHITE,
+            );
+        }
     }
 }
 
-/// Icona della finestra: un disco in vinile disegnato a codice (nessun file esterno).
+/// Icona della finestra: disco in vinile disegnato a codice.
 fn disc_icon(size: u32) -> egui::IconData {
     let s = size as f32;
     let c = s / 2.0;
@@ -1298,15 +2635,12 @@ fn disc_icon(size: u32) -> egui::IconData {
             let dx = x as f32 + 0.5 - c;
             let dy = y as f32 + 0.5 - c;
             let d = (dx * dx + dy * dy).sqrt();
-            // bordo esterno con antialiasing
             let alpha = ((r + 0.5 - d).clamp(0.0, 1.0) * 255.0) as u8;
-
             let (cr, cg, cb) = if d <= hole {
                 (14, 14, 16)
             } else if d <= label {
                 (58, 140, 235)
             } else {
-                // solchi: variazione sottile del nero
                 let g = (d * 1.6).sin() * 0.5 + 0.5;
                 let v = 20 + (g * 18.0) as u8;
                 (v, v, v + 4)
@@ -1327,13 +2661,13 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title(Lang::It.tr().window_title)
             .with_icon(disc_icon(256))
-            .with_inner_size([560.0, 460.0])
-            .with_min_inner_size([420.0, 380.0]),
+            .with_inner_size([620.0, 560.0])
+            .with_min_inner_size([440.0, 460.0]),
         ..Default::default()
     };
     eframe::run_native(
         Lang::It.tr().window_title,
         options,
-        Box::new(|_cc| Ok(Box::new(App::new()))),
+        Box::new(|cc| Ok(Box::new(App::new(cc)))),
     )
 }

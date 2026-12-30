@@ -1,4 +1,4 @@
-# Lettore musicale CP 2.0.1
+# Lettore musicale CP 2.1.0
 
 🇬🇧 [English version](README.en.md)
 
@@ -16,9 +16,19 @@ Se vuoi sostenere il mio lavoro, premi il pulsante qui sotto per donare una somm
 
 Repository: https://github.com/gsepp86/LettoreMusicaleCP
 
+## Novità della versione 2.1.0
+
+- **Opus e WMA senza ffmpeg**: Opus è decodificato dal programma stesso, WMA dal sistema multimediale già presente in Windows 10/11. Non serve più scaricare niente
+- **Più formati**: aggiunti MP2, CAF e l'audio di MKA, WebM e MP4; ALAC (in M4A) era già supportato
+- **Interfaccia più moderna**: playlist con durata e conteggio brani, tempi ai lati della barra, volume, pulsante Ripeti, trascina-e-rilascia dei file audio
+- **Impostazioni ricordate**: tema, lingua, playlist, volume e Ripeti restano salvati alla riapertura
+- **Informazioni**: nuovo pulsante **Cerca aggiornamenti** e pulsante donazioni con la dicitura corretta; corretto anche il link al codice sorgente
+- **Anteprima nella barra delle applicazioni**: passando il mouse sull'icona si vedono solo nome della traccia e artista, senza mostrare l'interfaccia
+- Corretto il titolo che restava "Nessun brano" se la riproduzione non partiva
+
 ## Novità della versione 2.0.1
 
-- **Installer Windows**: `LettoreMusicaleCP_Setup_2.0.1.exe` nella pagina delle release, con icona nel menu Start, icona sul Desktop facoltativa e voce "Apri con" per i file audio facoltativa (senza cambiare il programma predefinito)
+- **Installer Windows**: `LettoreMusicaleCP_Setup_2.1.0.exe` nella pagina delle release, con icona nel menu Start, icona sul Desktop facoltativa e voce "Apri con" per i file audio facoltativa (senza cambiare il programma predefinito)
 - **Niente più errore `VCRUNTIME140.dll` mancante** sui PC puliti: il runtime Microsoft è incluso nell'eseguibile
 - Resta disponibile la versione portatile a singolo file
 
@@ -47,14 +57,14 @@ Repository: https://github.com/gsepp86/LettoreMusicaleCP
 
 Legge la maggior parte dei formati più diffusi:
 
-- **Diretti**: MP3, FLAC, WAV, OGG, M4A/AAC, AIFF
-- **Tramite ffmpeg**: Opus e WMA
+- MP3, MP2, FLAC, WAV, OGG Vorbis, **Opus**, M4A/AAC/**ALAC**, AIFF, CAF, audio di MKA/WebM/MP4
+- **WMA** tramite il sistema multimediale di Windows (già presente in Windows 10/11; nelle edizioni N serve il Media Feature Pack gratuito di Microsoft). I file WMA protetti da DRM non possono essere riprodotti
 
-Per Opus e WMA serve `ffmpeg.exe` accanto al programma installato (o accanto all'eseguibile portatile), oppure nel PATH di Windows.
+Non serve installare codec o programmi aggiuntivi. Se `ffmpeg.exe` è presente accanto al programma o nel PATH, viene usato solo come ripiego per file particolari che gli altri decoder non riescono a leggere.
 
 ## Uso
 
-- **File → Aggiungi file…** per scegliere uno o più brani
+- **File → Aggiungi file…** per scegliere uno o più brani, oppure trascina i file audio sulla finestra
 - **Barra spaziatrice** per riproduzione e pausa
 - Clic su un brano nella playlist per riprodurlo
 - Clic sulla barra di avanzamento per saltare in un punto del brano
@@ -64,7 +74,7 @@ Per Opus e WMA serve `ffmpeg.exe` accanto al programma installato (o accanto all
 
 ## Installazione
 
-Scarica `LettoreMusicaleCP_Setup_2.0.1.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start. In alternativa, `LettoreMusicaleCP-2.0.1.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro.
+Scarica `LettoreMusicaleCP_Setup_2.1.0.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start. In alternativa, `LettoreMusicaleCP-2.1.0.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro.
 
 ## Compilazione dal sorgente
 
@@ -82,4 +92,4 @@ Scritto in Rust con [egui](https://github.com/emilk/egui) per l'interfaccia, [ro
 
 ## Licenza
 
-Da definire.
+MIT © Peppe CP. Creato da Peppe CP in collaborazione con IA.

@@ -1,6 +1,6 @@
 ; Inno Setup 6 - https://jrsoftware.org/isinfo.php
 #define AppName "Lettore Musicale CP"
-#define AppVer "2.0.1"
+#define AppVer "2.1.0"
 #define Exe "LettoreMusicaleCP.exe"
 
 [Setup]
@@ -69,6 +69,11 @@ Root: HKA; Subkey: "Software\Classes\.aif\OpenWithProgids"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\.aiff\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
 Root: HKA; Subkey: "Software\Classes\.opus\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
 Root: HKA; Subkey: "Software\Classes\.wma\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
+Root: HKA; Subkey: "Software\Classes\.mp2\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
+Root: HKA; Subkey: "Software\Classes\.caf\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
+Root: HKA; Subkey: "Software\Classes\.mka\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
+Root: HKA; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
+Root: HKA; Subkey: "Software\Classes\.mp4\OpenWithProgids"; ValueType: string; ValueName: "LettoreMusicaleCP.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: audioassoc
 
 [Run]
 Filename: "{app}\{#Exe}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent

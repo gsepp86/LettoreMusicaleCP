@@ -1,24 +1,20 @@
-## Lettore Musicale CP 2.0.1
+## Lettore Musicale CP 2.1.0
 
 Lettore musicale moderno e senza fronzoli per Windows: un disco in vinile gira mentre la musica suona, la copertina dell'album diventa l'etichetta del disco e la playlist resta a portata di mano sulla destra. Interfaccia in italiano e inglese, tema scuro e chiaro.
 
-### Novità della 2.0.1
+### Novità della 2.1.0
 
-- **Installer Windows** (`LettoreMusicaleCP_Setup_2.0.1.exe`): installa il programma con icona nel menu Start, icona sul Desktop facoltativa e, se lo scegli in fase di installazione, voce "Apri con" per i file audio (senza cambiare il programma predefinito). Si installa sopra le versioni precedenti e si disinstalla da Impostazioni di Windows.
-- **Niente più errore `VCRUNTIME140.dll` mancante** sui PC puliti: il runtime Microsoft è ora incluso nell'eseguibile, non serve installare Visual C++ Redistributable.
-- Resta disponibile anche la versione portatile a singolo file (`LettoreMusicaleCP-2.0.1.exe`).
-
-### Caratteristiche
-
-- Disco in vinile animato, copertina dai tag al centro del disco
-- Titolo, artista e durata dai tag; playlist laterale ridimensionabile, nascondibile
-- Barra di avanzamento cliccabile e trascinabile; brano successivo/precedente con avanzamento automatico
-- Tema scuro/chiaro, lingua italiana o inglese dalle Impostazioni
-- Formati diretti: MP3, FLAC, WAV, OGG, M4A/AAC, AIFF. Opus e WMA tramite `ffmpeg.exe` accanto al programma o nel PATH
+- **Opus e WMA senza ffmpeg**: Opus è decodificato direttamente dal programma, WMA dal sistema multimediale già presente in Windows 10/11. Non serve più scaricare né copiare niente. (I file WMA protetti da DRM non possono essere riprodotti; nelle edizioni Windows N serve il Media Feature Pack gratuito di Microsoft.)
+- **Più formati**: MP3, MP2, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, WMA, AIFF, CAF e l'audio di MKA, WebM e MP4.
+- **Interfaccia più moderna**: playlist con durata dei brani e conteggio, tempi ai lati della barra di avanzamento, controllo del volume, pulsante Ripeti e trascina-e-rilascia dei file audio sulla finestra.
+- **Impostazioni ricordate**: tema, lingua, playlist, volume e Ripeti restano salvati alla riapertura.
+- **Finestra Informazioni**: nuovo pulsante **Cerca aggiornamenti**, pulsante donazioni con la dicitura corretta e link al codice sorgente corretto.
+- **Anteprima nella barra delle applicazioni**: passando il mouse sull'icona si vedono solo nome della traccia e artista, senza mostrare l'interfaccia.
+- Corretto il titolo che restava "Nessun brano" quando la riproduzione non partiva.
 
 ### Download
 
-Scarica **`LettoreMusicaleCP_Setup_2.0.1.exe`** qui sotto e avvialo. In alternativa, `LettoreMusicaleCP-2.0.1.exe` è la versione portatile: basta scaricarla e avviarla.
+Scarica **`LettoreMusicaleCP_Setup_2.1.0.exe`** qui sotto e avvialo: si installa anche sopra le versioni precedenti. In alternativa, `LettoreMusicaleCP-2.1.0.exe` è la versione portatile a singolo file: basta scaricarla e avviarla.
 
 ---
 
