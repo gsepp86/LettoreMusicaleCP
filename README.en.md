@@ -16,6 +16,8 @@ Modern, no-frills music player for Windows: a record spins while music plays: th
 
 ## Features
 
+- **Screensaver in the foreground** (2.1.9): when the automatic screensaver starts it opens in front of every open window and covers the screen even if the player was behind other apps; move the mouse to exit and the window returns to normal, never staying always-on-top
+- **Taskbar progress** (2.1.9): the taskbar button shows track progress like an Explorer file copy, green while playing and yellow paused at the position; after Stop, with no track or at the end of the playlist the bar disappears. Always on, no setting to hunt for
 - Automatic screensaver (Settings, off by default): after 1, 2, 3, 5, 10 or 15 minutes without using the PC (default 5) the full-screen animation starts by itself and exits when you move the mouse, without stopping the music; it does not start while the window is minimized. Choose the new calm, dark **Minimal** animation (the default for automatic start) or the **Full** effects, unchanged. Manual full screen (button or F11) still exits only with its button or Esc
 - **Colour themes**: in **Settings** pick the app colour (CP Blue, Purple, Green, Orange, Pink or Graphite) on top of light/dark; it applies to buttons, selections, disc, effects and the taskbar preview, and on Windows also matches the associated audio-file icon and your Desktop/Start-menu shortcuts. The icon embedded in the executable stays blue; the portable build changes colour in-app but registers no system icons
 - **"Aggiungi alla coda Lettore Musicale CP"** (Add to queue) in the File Explorer right-click menu** (installed version only): on supported audio files, playlists and folders it appends the tracks to the playlist without interrupting playback and without asking; multi-select adds them all in order. If the program is closed it opens with the tracks queued, first track ready paused. On Windows 11 the entry may be under "Show more options"
@@ -39,7 +41,7 @@ Modern, no-frills music player for Windows: a record spins while music plays: th
 
 ## Download
 
-Download **`LettoreMusicaleCP_Setup_2.1.8.exe`** (Windows installer) from the [Releases](https://github.com/gsepp86/LettoreMusicaleCP/releases) page of this repository and run it. A portable single-file version, `LettoreMusicaleCP-2.1.8.exe`, is available there too (the portable build does not register itself in Windows).
+Download **`LettoreMusicaleCP_Setup_2.1.9.exe`** (Windows installer) from the [Releases](https://github.com/gsepp86/LettoreMusicaleCP/releases) page of this repository and run it. A portable single-file version, `LettoreMusicaleCP-2.1.9.exe`, is available there too (the portable build does not register itself in Windows).
 
 To make it the default player on Windows 11: install it, then open **Settings → Apps → Default apps**, search for **Lettore Musicale CP**, and assign the extensions you want (for example `.mp3`, `.flac`, `.opus`, `.wma`, `.m3u8`). For build instructions, see the [Italian README](README.md).
 

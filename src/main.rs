@@ -1,4 +1,4 @@
-// Lettore Musicale CP 2.1.8: disco in vinile, playlist, tag e copertine.
+// Lettore Musicale CP 2.1.9: disco in vinile, playlist, tag e copertine.
 // Formati: MP3, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, AIFF, CAF, MP2,
 // MKA/WebM/MP4 (audio) diretti; WMA tramite Media Foundation di Windows.
 // ffmpeg resta solo un ripiego facoltativo, mai obbligatorio.
@@ -79,7 +79,7 @@ fn set_accent_idx(idx: usize) {
 }
 const PAYPAL: Color32 = Color32::from_rgb(0, 112, 186);
 const ERROR: Color32 = Color32::from_rgb(214, 82, 82);
-const VERSION: &str = "2.1.8";
+const VERSION: &str = "2.1.9";
 // Misure finestra: interfaccia leggermente più compatta della 2.1.2
 // (620x560). L'altezza si adatta al numero di brani, ma non supera mai
 // il massimo attuale di 560: oltre, la playlist scorre al suo interno.
@@ -586,6 +586,75 @@ fn screensaver_should_exit(
         return false;
     }
     mouse_moved_px > 12.0 || clicked_or_key || input_seen
+}
+
+/// Avanzamento da mostrare sul pulsante nella barra delle
+/// applicazioni Windows, come la copia file di Esplora file.
+/// Il valore è in millesimi (0..=1000) per aggiornamenti fini senza
+/// chiamate eccessive: la barra si muove regolare, non a scatti.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum TaskbarProgress {
+    /// Nessuna barra: nessun brano, Stop, fine playlist o brano
+    /// pronto ma mai partito.
+    Hidden,
+    /// Riproduzione: barra normale (verde Windows) che avanza.
+    Normal(u32),
+    /// Pausa: barra gialla ferma alla posizione.
+    Paused(u32),
+    /// Durata sconosciuta mentre suona: animazione indeterminata
+    /// Windows, senza inventare una percentuale.
+    Indeterminate,
+}
+
+/// Stato della barra applicazioni dai dati del lettore. Pura e
+/// testata: seek/scratch passano da `seek_fraction` o da `played`
+/// aggiornato, cambio traccia e Ripeti azzerano `played`, la
+/// dissolvenza mostra il brano in entrata che già suona.
+#[allow(clippy::too_many_arguments)]
+fn taskbar_progress(
+    has_track: bool,
+    stopped: bool,
+    playing: bool,
+    paused: bool,
+    finished: bool,
+    played: Duration,
+    duration: Option<Duration>,
+    seek_fraction: Option<f32>,
+) -> TaskbarProgress {
+    if !has_track || stopped || finished || (!playing && !paused) {
+        return TaskbarProgress::Hidden;
+    }
+    let fraction = match seek_fraction {
+        Some(f) if f.is_finite() => Some(f.clamp(0.0, 1.0)),
+        _ => match duration {
+            Some(d) if !d.is_zero() => {
+                Some((played.as_secs_f64() / d.as_secs_f64()).clamp(0.0, 1.0) as f32)
+            }
+            _ => None,
+        },
+    };
+    match fraction {
+        Some(f) => {
+            let permille = (f * 1000.0).round() as u32;
+            if playing {
+                TaskbarProgress::Normal(permille)
+            } else {
+                TaskbarProgress::Paused(permille)
+            }
+        }
+        // Durata sconosciuta: indeterminato solo mentre suona; in
+        // pausa senza posizione nota meglio nessuna barra che una
+        // percentuale inventata.
+        None if playing => TaskbarProgress::Indeterminate,
+        None => TaskbarProgress::Hidden,
+    }
+}
+
+/// Il salvaschermo automatico deve stare sopra tutte le finestre
+/// aperte; fuori dal salvaschermo (finestra normale e schermo intero
+/// manuale) il livello è quello abituale, mai sempre in primo piano.
+fn screensaver_always_on_top(fullscreen_auto: bool) -> bool {
+    fullscreen_auto
 }
 
 /// Inattività dell'intero PC su Windows: tempo dall'ultimo input
@@ -1751,6 +1820,13 @@ impl Player {
             .map_or(false, |s| !s.is_paused() && !s.empty())
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn is_paused(&self) -> bool {
+        self.sink
+            .as_ref()
+            .map_or(false, |s| s.is_paused() && !s.empty())
+    }
+
     fn is_finished(&self) -> bool {
         self.sink.as_ref().map_or(false, |s| s.empty())
     }
@@ -1979,9 +2055,10 @@ mod thumbnail {
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallWindowProcW, FindWindowW, GetCursorPos, GetWindowRect, SendMessageW,
-        SetForegroundWindow, SetWindowLongPtrW, ShowWindow, GWLP_WNDPROC, SW_RESTORE,
-        WM_COPYDATA, WNDPROC,
+        BringWindowToTop, CallWindowProcW, FindWindowW, GetCursorPos, GetWindowRect,
+        SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+        GWLP_WNDPROC, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_SHOWWINDOW, SW_RESTORE, WM_COPYDATA, WNDPROC,
     };
 
     const WM_DWMSENDICONICTHUMBNAIL: u32 = 0x0323;
@@ -2462,6 +2539,173 @@ mod thumbnail {
         }
     }
 
+    /// Salvaschermo in primo piano: porta la finestra sopra tutte le
+    /// altre (HWND_TOPMOST) e le dà il fuoco, così copre anche le app
+    /// aperte sopra Lettore Musicale CP. All'uscita ripristina il
+    /// livello normale (HWND_NOTOPMOST): la finestra non resta mai
+    /// sempre in primo piano. `activate` è vero all'entrata; i
+    /// richiami successivi (winit applica lo schermo intero con un
+    /// attimo di ritardo e potrebbe rimettere la finestra sotto)
+    /// riasseriscono solo l'ordine Z senza rubare il fuoco.
+    pub fn set_screensaver_foreground(on: bool, activate: bool) {
+        let hwnd_raw = HWND_RAW.load(Ordering::SeqCst);
+        if hwnd_raw == 0 {
+            return;
+        }
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut _);
+            let insert_after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
+            let mut flags = SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW;
+            if !activate {
+                flags |= SWP_NOACTIVATE;
+            }
+            let _ = SetWindowPos(hwnd, insert_after, 0, 0, 0, 0, flags);
+            if on && activate {
+                let _ = BringWindowToTop(hwnd);
+                // SetForegroundWindow può essere rifiutata dalle
+                // regole anti-furto del fuoco di Windows: con
+                // HWND_TOPMOST la finestra copre comunque lo schermo,
+                // che è ciò che serve al salvaschermo.
+                let _ = SetForegroundWindow(hwnd);
+            }
+        }
+    }
+
+    /// Ancora dell'avanzamento barra applicazioni: stato, posizione e
+    /// durata all'istante `since`. Un thread leggero la legge e
+    /// aggiorna la barra nativa (ITaskbarList3, come la copia file
+    /// di Esplora file) anche a finestra minimizzata, estrapolando
+    /// la posizione mentre suona; l'interfaccia ri-ancora a ogni
+    /// cambio di stato/brano/seek e circa una volta al secondo.
+    struct ProgressAnchor {
+        progress: super::TaskbarProgress,
+        played: std::time::Duration,
+        duration: Option<std::time::Duration>,
+        since: std::time::Instant,
+    }
+
+    static PROGRESS: OnceLock<Mutex<ProgressAnchor>> = OnceLock::new();
+    static PROGRESS_THREAD: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
+    fn progress_slot() -> &'static Mutex<ProgressAnchor> {
+        PROGRESS.get_or_init(|| {
+            Mutex::new(ProgressAnchor {
+                progress: super::TaskbarProgress::Hidden,
+                played: std::time::Duration::ZERO,
+                duration: None,
+                since: std::time::Instant::now(),
+            })
+        })
+    }
+
+    /// Nuova ancora di avanzamento dall'interfaccia.
+    pub fn set_progress(
+        progress: super::TaskbarProgress,
+        played: std::time::Duration,
+        duration: Option<std::time::Duration>,
+    ) {
+        if let Ok(mut slot) = progress_slot().lock() {
+            *slot = ProgressAnchor {
+                progress,
+                played,
+                duration,
+                since: std::time::Instant::now(),
+            };
+        }
+    }
+
+    /// Thread barra applicazioni: crea ITaskbarList3 una volta e
+    /// applica lo stato solo quando cambia davvero (stato o valore
+    /// di almeno 2 millesimi), circa 4 controlli al secondo: la
+    /// barra avanza regolare senza chiamate a raffica.
+    fn spawn_progress_thread() {
+        if PROGRESS_THREAD.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        std::thread::spawn(|| unsafe {
+            use windows::Win32::System::Com::{
+                CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER,
+                COINIT_APARTMENTTHREADED,
+            };
+            use windows::Win32::UI::Shell::{
+                ITaskbarList3, TaskbarList, TBPF_INDETERMINATE, TBPF_NOPROGRESS, TBPF_NORMAL,
+                TBPF_PAUSED,
+            };
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let taskbar: Option<ITaskbarList3> =
+                CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER).ok();
+            let Some(taskbar) = taskbar else {
+                return;
+            };
+            let _ = taskbar.HrInit();
+            let mut applied: Option<super::TaskbarProgress> = None;
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let hwnd_raw = HWND_RAW.load(Ordering::SeqCst);
+                if hwnd_raw == 0 {
+                    continue;
+                }
+                let current = {
+                    let Ok(slot) = progress_slot().lock() else {
+                        continue;
+                    };
+                    match slot.progress {
+                        super::TaskbarProgress::Normal(_) => {
+                            // Estrapola dalla posizione ancorata: la
+                            // barra avanza anche a finestra
+                            // minimizzata o senza ridisegni.
+                            let played = slot.played + slot.since.elapsed();
+                            super::taskbar_progress(
+                                true,
+                                false,
+                                true,
+                                false,
+                                false,
+                                played,
+                                slot.duration,
+                                None,
+                            )
+                        }
+                        other => other,
+                    }
+                };
+                let changed = match (applied, current) {
+                    (None, _) => true,
+                    (Some(a), b) if std::mem::discriminant(&a) != std::mem::discriminant(&b) => {
+                        true
+                    }
+                    (Some(super::TaskbarProgress::Normal(x)), super::TaskbarProgress::Normal(y))
+                    | (Some(super::TaskbarProgress::Paused(x)), super::TaskbarProgress::Paused(y)) => {
+                        x.abs_diff(y) >= 2
+                    }
+                    _ => false,
+                };
+                if !changed {
+                    continue;
+                }
+                applied = Some(current);
+                let hwnd = HWND(hwnd_raw as *mut _);
+                match current {
+                    super::TaskbarProgress::Hidden => {
+                        let _ = taskbar.SetProgressState(hwnd, TBPF_NOPROGRESS);
+                    }
+                    super::TaskbarProgress::Indeterminate => {
+                        let _ = taskbar.SetProgressState(hwnd, TBPF_INDETERMINATE);
+                    }
+                    super::TaskbarProgress::Normal(v) => {
+                        let _ = taskbar.SetProgressState(hwnd, TBPF_NORMAL);
+                        let _ = taskbar.SetProgressValue(hwnd, u64::from(v), 1000);
+                    }
+                    super::TaskbarProgress::Paused(v) => {
+                        let _ = taskbar.SetProgressValue(hwnd, u64::from(v), 1000);
+                        let _ = taskbar.SetProgressState(hwnd, TBPF_PAUSED);
+                    }
+                }
+            }
+        });
+    }
+
     /// Installa l'anteprima personalizzata sulla finestra principale.
     pub fn install(hwnd_raw: isize) {
         if hwnd_raw == 0 || OLD_PROC.load(Ordering::SeqCst) != 0 {
@@ -2479,6 +2723,7 @@ mod thumbnail {
                 &yes as *const i32 as *const core::ffi::c_void,
                 4,
             );
+            spawn_progress_thread();
             let _ = DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_FORCE_ICONIC_REPRESENTATION,
@@ -3071,6 +3316,13 @@ struct App {
     /// si aggiorna solo quando cambiano brano, tema o lingua.
     #[cfg_attr(not(windows), allow(dead_code))]
     thumb_key: Option<(Option<usize>, String, bool, Lang, usize)>,
+    /// Ultimo stato barra applicazioni ancorato e quando: si ri-ancora
+    /// ai cambi di stato/brano/seek e circa una volta al secondo
+    /// mentre suona, il thread Windows fa il resto.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    taskbar_anchor: Option<(TaskbarProgress, Option<usize>, Instant)>,
+    /// Ultima riasserzione del primo piano nel salvaschermo.
+    auto_topmost_at: Option<Instant>,
 }
 
 impl App {
@@ -3139,6 +3391,8 @@ impl App {
             stopped: false,
             crossfade_failed_for: None,
             thumb_key: None,
+            taskbar_anchor: None,
+            auto_topmost_at: None,
         };
         app.open_from_args();
         app
@@ -4177,10 +4431,18 @@ impl App {
     fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool) {
         // Schermo intero manuale (pulsante/F11) o uscita: mai in
         // modalità salvaschermo, così muovere il mouse non lo chiude.
+        // Livello finestra sempre normale: il sempre-in-primo-piano
+        // vale solo per il salvaschermo automatico.
         self.fullscreen = on;
         self.fullscreen_auto = false;
         self.auto_since = None;
         self.auto_anchor = None;
+        self.auto_topmost_at = None;
+        #[cfg(windows)]
+        thumbnail::set_screensaver_foreground(false, false);
+        ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+            egui::WindowLevel::Normal,
+        ));
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
         ctx.request_repaint();
     }
@@ -4192,7 +4454,20 @@ impl App {
         self.auto_minimal = self.settings.screensaver_minimal;
         self.auto_since = Some(Instant::now());
         self.auto_anchor = ctx.input(|i| i.pointer.latest_pos());
+        self.auto_topmost_at = Some(Instant::now());
+        // Davanti a tutte le finestre aperte, non sotto: livello
+        // sempre in primo piano (egui/winit) più HWND_TOPMOST e
+        // attivazione diretti su Windows. L'ordine Z viene
+        // riasserito nei primi secondi, perché winit applica lo
+        // schermo intero con un attimo di ritardo.
+        debug_assert!(screensaver_always_on_top(self.fullscreen_auto));
+        ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+            egui::WindowLevel::AlwaysOnTop,
+        ));
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        #[cfg(windows)]
+        thumbnail::set_screensaver_foreground(true, true);
         ctx.request_repaint();
     }
 
@@ -4204,7 +4479,17 @@ impl App {
         self.fullscreen_auto = false;
         self.auto_since = None;
         self.auto_anchor = None;
+        self.auto_topmost_at = None;
         self.last_window_activity = Instant::now();
+        // Ripristina il livello normale prima di uscire dallo schermo
+        // intero: la finestra torna quella di prima e non resta
+        // sempre in primo piano.
+        debug_assert!(!screensaver_always_on_top(self.fullscreen_auto));
+        #[cfg(windows)]
+        thumbnail::set_screensaver_foreground(false, false);
+        ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+            egui::WindowLevel::Normal,
+        ));
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
         ctx.request_repaint();
     }
@@ -4692,6 +4977,59 @@ impl eframe::App for App {
             }
         }
 
+        // Avanzamento nella barra delle applicazioni, come la copia
+        // file di Esplora file: verde mentre suona, giallo fermo in
+        // pausa, niente barra dopo Stop/senza brano/fine playlist.
+        // Sempre attivo, nessuna impostazione da cercare.
+        #[cfg(windows)]
+        {
+            let now = Instant::now();
+            let (playing_now, paused_now, finished_now, played_now, duration_now) =
+                match self.player.as_ref() {
+                    Some(pl) => (
+                        pl.is_playing(),
+                        pl.is_paused(),
+                        pl.is_finished(),
+                        pl.played,
+                        pl.duration,
+                    ),
+                    None => (false, false, false, Duration::ZERO, None),
+                };
+            let progress = taskbar_progress(
+                self.current.is_some(),
+                self.stopped,
+                playing_now,
+                paused_now,
+                finished_now,
+                played_now,
+                duration_now,
+                self.seek_drag,
+            );
+            // Ri-ancora ai cambi di stato o brano subito (seek,
+            // scratch, Stop, cambio traccia, dissolvenza, Ripeti) e
+            // circa una volta al secondo mentre suona; il thread
+            // Windows estrapola tra un'ancora e l'altra.
+            let state_changed = match self.taskbar_anchor {
+                Some((prev, prev_track, _)) => {
+                    std::mem::discriminant(&prev) != std::mem::discriminant(&progress)
+                        || prev_track != self.current
+                        || matches!(
+                            (prev, progress),
+                            (TaskbarProgress::Paused(a), TaskbarProgress::Paused(b))
+                                if a.abs_diff(b) >= 2
+                        )
+                }
+                None => true,
+            };
+            let stale = self
+                .taskbar_anchor
+                .map_or(true, |(_, _, t)| now.duration_since(t) >= Duration::from_secs(1));
+            if state_changed || (playing_now && stale) || self.scratch.is_some() {
+                self.taskbar_anchor = Some((progress, self.current, now));
+                thumbnail::set_progress(progress, played_now, duration_now);
+            }
+        }
+
         // Trascina e rilascia file audio, cartelle o playlist sulla finestra.
         let (dropped, hovered_paths): (Vec<PathBuf>, Vec<PathBuf>) = ctx.input(|i| {
             (
@@ -4807,6 +5145,29 @@ impl eframe::App for App {
                 .unwrap_or_else(|| now.duration_since(self.last_window_activity));
             if self.fullscreen_auto {
                 self.saver_time += dt.min(0.25);
+                // Primo piano riasserito: spesso nei primi 2 secondi
+                // (winit sta ancora applicando schermo intero e
+                // livello), poi una volta al secondo senza rubare il
+                // fuoco, così nessuna finestra resta sopra.
+                #[cfg(windows)]
+                {
+                    let since_start = self
+                        .auto_since
+                        .map(|t| now.duration_since(t))
+                        .unwrap_or(Duration::ZERO);
+                    let interval = if since_start < Duration::from_secs(2) {
+                        Duration::from_millis(200)
+                    } else {
+                        Duration::from_secs(1)
+                    };
+                    let due = self
+                        .auto_topmost_at
+                        .map_or(true, |t| now.duration_since(t) >= interval);
+                    if due {
+                        self.auto_topmost_at = Some(now);
+                        thumbnail::set_screensaver_foreground(true, false);
+                    }
+                }
                 if self.auto_anchor.is_none() {
                     self.auto_anchor = pointer_pos;
                 }
@@ -5972,6 +6333,68 @@ mod tests {
             vec![a, b]
         );
         assert!(dedup_queue_batch(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn taskbar_progress_states() {
+        let dur = Some(Duration::from_secs(200));
+        // Riproduzione a metà: barra normale 500/1000.
+        assert_eq!(
+            taskbar_progress(true, false, true, false, false, Duration::from_secs(100), dur, None),
+            TaskbarProgress::Normal(500)
+        );
+        // Pausa: gialla ferma alla posizione.
+        assert_eq!(
+            taskbar_progress(true, false, false, true, false, Duration::from_secs(50), dur, None),
+            TaskbarProgress::Paused(250)
+        );
+        // Stop, nessun brano, fine playlist, pronto mai partito: niente barra.
+        assert_eq!(
+            taskbar_progress(true, true, false, false, false, Duration::ZERO, dur, None),
+            TaskbarProgress::Hidden
+        );
+        assert_eq!(
+            taskbar_progress(false, false, false, false, false, Duration::ZERO, None, None),
+            TaskbarProgress::Hidden
+        );
+        assert_eq!(
+            taskbar_progress(true, false, false, false, true, Duration::from_secs(200), dur, None),
+            TaskbarProgress::Hidden
+        );
+        assert_eq!(
+            taskbar_progress(true, false, false, false, false, Duration::ZERO, dur, None),
+            TaskbarProgress::Hidden
+        );
+        // Seek/scratch: la frazione trascinata vince sulla posizione.
+        assert_eq!(
+            taskbar_progress(true, false, true, false, false, Duration::from_secs(10), dur, Some(0.75)),
+            TaskbarProgress::Normal(750)
+        );
+        // Oltre la fine (dissolvenza/Ripeti in corso): mai sopra 1000.
+        assert_eq!(
+            taskbar_progress(true, false, true, false, false, Duration::from_secs(260), dur, None),
+            TaskbarProgress::Normal(1000)
+        );
+        // Durata sconosciuta: indeterminato da acceso, niente in pausa.
+        assert_eq!(
+            taskbar_progress(true, false, true, false, false, Duration::from_secs(10), None, None),
+            TaskbarProgress::Indeterminate
+        );
+        assert_eq!(
+            taskbar_progress(true, false, false, true, false, Duration::from_secs(10), None, None),
+            TaskbarProgress::Hidden
+        );
+        // Cambio traccia/Ripeti: posizione azzerata, barra da capo.
+        assert_eq!(
+            taskbar_progress(true, false, true, false, false, Duration::ZERO, dur, None),
+            TaskbarProgress::Normal(0)
+        );
+    }
+
+    #[test]
+    fn screensaver_topmost_only_when_auto() {
+        assert!(screensaver_always_on_top(true));
+        assert!(!screensaver_always_on_top(false));
     }
 
     #[test]

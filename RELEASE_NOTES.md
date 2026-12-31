@@ -1,8 +1,13 @@
-## Lettore Musicale CP 2.1.8
+## Lettore Musicale CP 2.1.9
 
 Lettore musicale moderno e senza fronzoli per Windows: un disco gira mentre la musica suona, la copertina dell'album occupa quasi tutto il disco e la playlist resta a portata di mano sulla destra. Interfaccia in italiano e inglese, tema scuro e chiaro.
 
-### Novità della 2.1.8
+### Novità della 2.1.9
+
+- **Salvaschermo in primo piano**: quando il salvaschermo automatico parte dopo i minuti di inattività scelti, ora si apre davanti a tutte le finestre aperte e copre lo schermo anche se Lettore Musicale CP era dietro altre app, in entrambi gli stili Minimale e Completa. Muovendo il mouse, con un clic o con un tasto esce come prima e la finestra torna esattamente quella di prima, a livello normale: non resta mai sempre in primo piano dopo. Schermo intero manuale, minuti, uscita col mouse e fluidità del disco non cambiano; non parte se la finestra è minimizzata.
+- **Avanzamento nella barra delle applicazioni**: sul pulsante di Lettore Musicale CP nella barra delle applicazioni Windows vedi l'avanzamento del brano come nella copia file di Esplora file. Mentre suona la barra è verde e avanza regolare, anche a finestra minimizzata; in pausa è gialla e ferma alla posizione; dopo Stop, senza brano, con brano pronto mai partito o a fine playlist la barra sparisce. Seek, scratch, cambio traccia, dissolvenza e Ripeti la aggiornano subito; se la durata del brano è sconosciuta, mentre suona mostra l'animazione indeterminata di Windows invece di una percentuale inventata. È sempre attivo, senza impostazioni da cercare, e la mini anteprima con copertina/titolo resta come prima.
+
+### Novità della 2.1.8 (incluse)
 
 - **Salvaschermo fluido, disco senza scatti**: l'animazione del salvaschermo automatico, sia **Minimale** sia **Completa**, ora viene ridisegnata a ogni fotogramma (prima la Minimale si aggiornava circa 15 volte al secondo e la Completa circa 30, e il disco che gira si vedeva andare a scatti). Rotazione del disco e movimenti degli aloni avanzano sul tempo reale in modo continuo, con recupero morbido se un fotogramma arriva tardi, senza ricaricare la copertina e con costi di disegno contenuti. In pausa il disco resta fermo come prima; minuti, uscita muovendo il mouse e schermo intero manuale non cambiano, e l'aspetto degli effetti Completa è identico.
 - **Scratch sul disco (DJ) molto più accentuato**: lo scratch facoltativo in **Impostazioni** (spento di default, da spento il disco è come sempre) ora si sente e si vede molto di più. Un giro completo del disco sposta circa **3,0 secondi** di brano invece di 1,8, avanti e indietro, così a parità di movimento della mano il brano si sposta di due terzi in più. Mentre trascini, velocità e altezza del suono si piegano forte seguendo la mano, con risposta più reattiva anche ai movimenti brevi avanti/indietro tipici da DJ: mano al doppio della velocità normale ≈ 2,55 volte la velocità di riproduzione, fino a circa 4,5 volte con movimenti velocissimi, e rallentamento marcato (≈0,39 volte) muovendo piano. Il volume ha l'attacco ritmato da crossfader: con la mano ferma sul disco il suono resta trattenuto, appena muovi risale pieno senza superare mai il volume impostato, quindi niente distorsione. All'indietro lo scrub della posizione è più fitto e udibile di prima; nota onesta: resta scrub, non è audio riprodotto davvero al contrario. Mentre trascini, un anello del colore tema circonda il disco e si accende con la velocità della mano. Al rilascio velocità e volume tornano normali e la riproduzione riprende dalla nuova posizione; se era in pausa resta in pausa lì. Inizio e fine brano sempre rispettati, niente salto alla traccia successiva.
@@ -36,7 +41,7 @@ Lettore musicale moderno e senza fronzoli per Windows: un disco gira mentre la m
 
 ### Download
 
-Scarica **`LettoreMusicaleCP_Setup_2.1.8.exe`** qui sotto e avvialo: si installa anche sopra le versioni precedenti. Per impostarlo come predefinito su Windows 11: **Impostazioni → App → App predefinite → Lettore Musicale CP**, poi assegna le estensioni che vuoi. In alternativa, `LettoreMusicaleCP-2.1.8.exe` è la versione portatile a singolo file: basta scaricarla e avviarla (la portatile non si registra in Windows).
+Scarica **`LettoreMusicaleCP_Setup_2.1.9.exe`** qui sotto e avvialo: si installa anche sopra le versioni precedenti. Per impostarlo come predefinito su Windows 11: **Impostazioni → App → App predefinite → Lettore Musicale CP**, poi assegna le estensioni che vuoi. In alternativa, `LettoreMusicaleCP-2.1.9.exe` è la versione portatile a singolo file: basta scaricarla e avviarla (la portatile non si registra in Windows).
 
 ---
 

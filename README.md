@@ -1,4 +1,4 @@
-# Lettore musicale CP 2.1.8
+# Lettore musicale CP 2.1.9
 
 🇬🇧 [English version](README.en.md)
 
@@ -21,6 +21,11 @@ Lettore musicale moderno e senza fronzoli per Windows. Un disco gira mentre la m
 <a href="https://paypal.me/PeppeCP"><img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal&style=for-the-badge" alt="Donate via PayPal" width="220"></a>
 
 Repository: https://github.com/gsepp86/LettoreMusicaleCP
+
+## Novità della versione 2.1.9
+
+- **Salvaschermo in primo piano**: quando il salvaschermo automatico parte, si apre davanti a tutte le finestre aperte e copre lo schermo anche se Lettore Musicale CP era dietro altre app; muovendo il mouse esce e la finestra torna normale, senza restare sempre in primo piano
+- **Avanzamento nella barra delle applicazioni**: sul pulsante del programma vedi l'avanzamento del brano come nella copia file di Esplora file, verde mentre suona e giallo fermo in pausa; dopo Stop, senza brano o a fine playlist la barra sparisce. Sempre attivo, nessuna impostazione da cercare
 
 ## Novità della versione 2.1.8
 
@@ -132,7 +137,7 @@ Non serve installare codec o programmi aggiuntivi. Se `ffmpeg.exe` è presente a
 
 ## Installazione
 
-Scarica `LettoreMusicaleCP_Setup_2.1.8.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.1.8.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
+Scarica `LettoreMusicaleCP_Setup_2.1.9.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.1.9.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
 
 ### Impostarlo come programma predefinito su Windows 11
 
