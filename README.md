@@ -1,4 +1,4 @@
-# Lettore musicale CP 2.1.2
+# Lettore musicale CP 2.1.3
 
 🇬🇧 [English version](README.en.md)
 
@@ -6,7 +6,7 @@
 
 ![Interfaccia del Lettore musicale CP](docs/screenshots/interfaccia.png)
 
-Lettore musicale moderno e senza fronzoli per Windows. Un disco in vinile gira mentre la musica suona, la copertina dell'album diventa l'etichetta del disco, e la playlist resta a portata di mano sulla destra.
+Lettore musicale moderno e senza fronzoli per Windows. Un disco gira mentre la musica suona: la copertina dell'album occupa quasi tutto il disco, con il cerchietto centrale come nei dischi di una volta, e la playlist resta a portata di mano sulla destra.
 
 ## Se vuoi contribuire al mio lavoro ti lascio in basso il pulsante per contribuire anche con una piccola donazione simbolica visto che una app così utile gratis per sempre non la trovi ovunque apprezzo il gesto ;-)
 
@@ -15,6 +15,13 @@ Se vuoi sostenere il mio lavoro, premi il pulsante qui sotto per donare una somm
 <a href="https://paypal.me/PeppeCP"><img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal&style=for-the-badge" alt="Donate via PayPal" width="220"></a>
 
 Repository: https://github.com/gsepp86/LettoreMusicaleCP
+
+## Novità della versione 2.1.3
+
+- **Copertina grande sul disco**: quando la copertina è disponibile occupa quasi tutto il disco, più grande e moderna, con solo un sottile bordo di vinile; resta comunque il **cerchietto centrale** ben visibile, come il centro dei dischi di una volta, così si capisce che è un disco che gira. Senza copertina resta il vinile classico
+- **Interfaccia più compatta**: disco e finestra leggermente più piccoli, più spazio ai lati per il titolo della canzone, che si tronca molto meno
+- **Schermo intero con effetti**: pulsante in alto a destra (o F11) per una schermata dedicata con disco che gira, nome della traccia e artista in alto a sinistra ed effetti colorati leggeri che prendono i colori della copertina; si esce con il pulsante o con Esc, senza perdere brano e posizione
+- **Altezza in base ai brani**: con pochi brani la finestra si riduce e non resta la grande area vuota sotto la playlist; con tanti brani cresce solo fino alla misura massima di prima, poi la playlist scorre al suo interno
 
 ## Novità della versione 2.1.2
 
@@ -54,7 +61,7 @@ Repository: https://github.com/gsepp86/LettoreMusicaleCP
 ## Caratteristiche
 
 - Disco in vinile animato, che gira durante la riproduzione e si ferma in pausa
-- Copertina dell'album letta dai tag, mostrata al centro del disco
+- Copertina dell'album letta dai tag, mostrata grande su quasi tutto il disco, con il cerchietto centrale come nei dischi di una volta
 - Titolo, artista e durata letti dai tag del file
 - Playlist laterale ridimensionabile, con il brano in riproduzione evidenziato
 - Pulsante per nascondere la playlist e lasciare solo il disco
@@ -82,11 +89,12 @@ Non serve installare codec o programmi aggiuntivi. Se `ffmpeg.exe` è presente a
 - Clic sulla barra di avanzamento per saltare in un punto del brano
 - **Impostazioni** dal menu in alto per cambiare tema e lingua
 - Icona del disco in alto a destra per nascondere o mostrare la playlist
+- Icona a quattro angoli in alto a destra (o **F11**) per lo schermo intero con effetti; **Esc** per uscire
 - Icona **i** in alto a destra per le informazioni sul programma
 
 ## Installazione
 
-Scarica `LettoreMusicaleCP_Setup_2.1.2.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.1.2.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
+Scarica `LettoreMusicaleCP_Setup_2.1.3.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.1.3.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
 
 ### Impostarlo come programma predefinito su Windows 11
 

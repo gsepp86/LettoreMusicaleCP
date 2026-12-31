@@ -1,4 +1,4 @@
-// Lettore Musicale CP 2.1.2: disco in vinile, playlist, tag e copertine.
+// Lettore Musicale CP 2.1.3: disco in vinile, playlist, tag e copertine.
 // Formati: MP3, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, AIFF, CAF, MP2,
 // MKA/WebM/MP4 (audio) diretti; WMA tramite Media Foundation di Windows.
 // ffmpeg resta solo un ripiego facoltativo, mai obbligatorio.
@@ -54,7 +54,27 @@ const ACCENT: Color32 = Color32::from_rgb(58, 140, 235);
 const ACCENT_DEEP: Color32 = Color32::from_rgb(38, 106, 189);
 const PAYPAL: Color32 = Color32::from_rgb(0, 112, 186);
 const ERROR: Color32 = Color32::from_rgb(214, 82, 82);
-const VERSION: &str = "2.1.2";
+const VERSION: &str = "2.1.3";
+// Misure finestra: interfaccia leggermente più compatta della 2.1.2
+// (620x560). L'altezza si adatta al numero di brani, ma non supera mai
+// il massimo attuale di 560: oltre, la playlist scorre al suo interno.
+const WINDOW_WIDTH: f32 = 600.0;
+const WINDOW_MIN_HEIGHT: f32 = 492.0;
+const WINDOW_MAX_HEIGHT: f32 = 560.0;
+
+/// Altezza compatta per il numero di brani: con pochi brani resta al
+/// minimo che contiene disco, titolo e comandi (niente grande area vuota
+/// sotto la playlist); cresce solo quando le righe non ci stanno più,
+/// fino al massimo della 2.1.2, poi la playlist scorre.
+fn compact_window_height(track_count: usize, show_list: bool) -> f32 {
+    if !show_list {
+        return WINDOW_MIN_HEIGHT;
+    }
+    // Barra superiore + intestazione e pulsanti playlist + righe da 36 px
+    // (34 di riga + 2 di spazio): circa 10 brani stanno già al minimo.
+    let needed = 140.0 + track_count.max(1) as f32 * 36.0;
+    needed.clamp(WINDOW_MIN_HEIGHT, WINDOW_MAX_HEIGHT)
+}
 const HOMEPAGE: &str = "https://github.com/gsepp86/LettoreMusicaleCP";
 const RELEASES_URL: &str = "https://github.com/gsepp86/LettoreMusicaleCP/releases/latest";
 const UPDATE_API: &str =
@@ -99,6 +119,10 @@ struct Tr {
     repeat: &'static str,
     show_solo: &'static str,
     show_playlist: &'static str,
+    fullscreen: &'static str,
+    exit_fullscreen: &'static str,
+    next_up: &'static str, // contiene {title}
+    track_position: &'static str, // contiene {i} e {n}
     about: &'static str,
     settings: &'static str,
     appearance: &'static str,
@@ -162,6 +186,10 @@ const TR_IT: Tr = Tr {
     repeat: "Ripeti playlist",
     show_solo: "Mostra solo brano",
     show_playlist: "Mostra playlist",
+    fullscreen: "Schermo intero con effetti",
+    exit_fullscreen: "Esci da schermo intero",
+    next_up: "Prossimo: {title}",
+    track_position: "Brano {i} di {n}",
     about: "Informazioni",
     settings: "Impostazioni",
     appearance: "Aspetto",
@@ -228,6 +256,10 @@ const TR_EN: Tr = Tr {
     repeat: "Repeat playlist",
     show_solo: "Show track only",
     show_playlist: "Show playlist",
+    fullscreen: "Full screen with effects",
+    exit_fullscreen: "Exit full screen",
+    next_up: "Next up: {title}",
+    track_position: "Track {i} of {n}",
     about: "About",
     settings: "Settings",
     appearance: "Appearance",
@@ -1836,7 +1868,7 @@ fn apply_style(ctx: &egui::Context, dark: bool) {
     style.visuals = v;
     style.spacing.item_spacing = Vec2::new(8.0, 6.0);
     style.spacing.button_padding = Vec2::new(10.0, 4.0);
-    style.spacing.slider_width = 110.0;
+    style.spacing.slider_width = 120.0;
     style.spacing.scroll.bar_width = 8.0;
 
     style.text_styles = [
@@ -1864,6 +1896,7 @@ enum Icon {
     Info,
     Repeat,
     Volume,
+    Fullscreen,
 }
 
 fn icon_button(
@@ -1950,6 +1983,13 @@ fn icon_button(
                 Stroke::NONE,
             ));
         }
+        Icon::Fullscreen => {
+            // Quattro angoli che si allargano: schermo intero.
+            for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                p.line_segment([v(sx * 9.0, sy * 4.0), v(sx * 9.0, sy * 9.0)], stroke);
+                p.line_segment([v(sx * 4.0, sy * 9.0), v(sx * 9.0, sy * 9.0)], stroke);
+            }
+        }
         Icon::Volume => {
             p.add(egui::Shape::convex_polygon(
                 vec![
@@ -1986,7 +2026,16 @@ fn icon_button(
 
 /// Pulsante principale di riproduzione: cerchio pieno con accento.
 fn play_button(ui: &mut egui::Ui, playing: bool, enabled: bool, tooltip: &str) -> bool {
-    let size = 52.0;
+    play_button_sized(ui, playing, enabled, tooltip, 48.0)
+}
+
+fn play_button_sized(
+    ui: &mut egui::Ui,
+    playing: bool,
+    enabled: bool,
+    tooltip: &str,
+    size: f32,
+) -> bool {
     let sense = if enabled {
         Sense::click()
     } else {
@@ -2004,7 +2053,8 @@ fn play_button(ui: &mut egui::Ui, playing: bool, enabled: bool, tooltip: &str) -
     p.circle_filled(rect.center() + Vec2::new(0.0, 2.0), size * 0.5, Color32::from_black_alpha(50));
     p.circle_filled(rect.center(), size * 0.5, fill);
     let c = rect.center();
-    let v = |x: f32, y: f32| c + Vec2::new(x, y);
+    let k = size / 48.0;
+    let v = |x: f32, y: f32| c + Vec2::new(x * k, y * k);
     if playing {
         p.rect_filled(Rect::from_min_max(v(-7.0, -9.0), v(-2.5, 9.0)), 1.5, Color32::WHITE);
         p.rect_filled(Rect::from_min_max(v(2.5, -9.0), v(7.0, 9.0)), 1.5, Color32::WHITE);
@@ -2104,6 +2154,16 @@ struct App {
     seek_drag: Option<f32>,
     update_state: UpdateState,
     update_rx: Option<Receiver<UpdateState>>,
+    /// (numero brani, playlist visibile) per cui la finestra è già stata
+    /// dimensionata: l'altezza si riadatta solo quando uno dei due cambia.
+    sized_for: Option<(usize, bool)>,
+    /// Schermata a schermo intero con effetti (disco in alto a sinistra).
+    fullscreen: bool,
+    /// Tempo degli effetti: avanza solo mentre la musica suona, così in
+    /// pausa disco ed effetti si fermano insieme.
+    fx_time: f32,
+    /// Colori ricavati dalla copertina, per gli effetti a schermo intero.
+    cover_palette: Vec<Color32>,
 }
 
 impl App {
@@ -2146,6 +2206,10 @@ impl App {
             seek_drag: None,
             update_state: UpdateState::Idle,
             update_rx: None,
+            sized_for: None,
+            fullscreen: false,
+            fx_time: 0.0,
+            cover_palette: Vec::new(),
         };
         app.open_from_args();
         app
@@ -2497,6 +2561,25 @@ impl App {
     }
 }
 
+/// Tronca un testo con i puntini se supera la larghezza disponibile
+/// (per le righe della playlist, dove il testo disegnato a mano altrimenti
+/// sborderebbe sopra la durata).
+fn truncate_to_width(p: &egui::Painter, text: &str, font: FontId, max_w: f32) -> String {
+    let width = |t: &str| p.layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE).size().x;
+    if width(text) <= max_w {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    for ch in text.chars() {
+        let candidate = format!("{out}{ch}…");
+        if width(&candidate) > max_w {
+            break;
+        }
+        out.push(ch);
+    }
+    format!("{out}…")
+}
+
 fn fmt_time(d: Duration) -> String {
     let s = d.as_secs();
     if s >= 3600 {
@@ -2541,6 +2624,49 @@ fn draw_cover_disc(p: &egui::Painter, tex: egui::TextureId, c: egui::Pos2, r: f3
     let _ = p.add(egui::Shape::mesh(mesh));
 }
 
+/// Colori dominanti della copertina (media dei quattro quadranti, resi
+/// un po' più vivi): servono agli effetti a schermo intero, così la
+/// schermata prende i colori del disco in riproduzione.
+fn cover_palette(bytes: &[u8]) -> Vec<Color32> {
+    let Some(img) = image::load_from_memory(bytes).ok() else {
+        return Vec::new();
+    };
+    let img = img
+        .resize_exact(24, 24, image::imageops::FilterType::Triangle)
+        .to_rgb8();
+    let mut colors = Vec::new();
+    for qy in 0..2 {
+        for qx in 0..2 {
+            let (mut r, mut g, mut b, mut n) = (0u32, 0u32, 0u32, 0u32);
+            for y in qy * 12..qy * 12 + 12 {
+                for x in qx * 12..qx * 12 + 12 {
+                    let px = img.get_pixel(x, y).0;
+                    r += px[0] as u32;
+                    g += px[1] as u32;
+                    b += px[2] as u32;
+                    n += 1;
+                }
+            }
+            let (mut r, mut g, mut b) = (r / n, g / n, b / n);
+            // Schiarisci i colori troppo scuri e scurisci quelli slavati,
+            // così gli aloni restano visibili su fondo scuro e chiaro.
+            let max = r.max(g).max(b).max(1);
+            if max < 110 {
+                let k = 150.0 / max as f32;
+                r = (r as f32 * k) as u32;
+                g = (g as f32 * k) as u32;
+                b = (b as f32 * k) as u32;
+            }
+            colors.push(Color32::from_rgb(
+                r.min(255) as u8,
+                g.min(255) as u8,
+                b.min(255) as u8,
+            ));
+        }
+    }
+    colors
+}
+
 fn draw_vinyl(
     ui: &mut egui::Ui,
     angle: f32,
@@ -2549,8 +2675,17 @@ fn draw_vinyl(
     cover: Option<&egui::TextureHandle>,
 ) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    let p = ui.painter();
-    let c = rect.center();
+    draw_vinyl_at(ui.painter(), rect.center(), size, angle, dark, cover);
+}
+
+fn draw_vinyl_at(
+    p: &egui::Painter,
+    c: egui::Pos2,
+    size: f32,
+    angle: f32,
+    dark: bool,
+    cover: Option<&egui::TextureHandle>,
+) {
     let r = size * 0.5;
 
     p.circle_filled(
@@ -2572,31 +2707,75 @@ fn draw_vinyl(
     p.circle_filled(c, r, body);
     p.circle_stroke(c, r - 1.0, Stroke::new(1.0_f32, Color32::from_white_alpha(26)));
 
-    for k in 1..=8 {
-        let rr = r * (0.36 + 0.07 * k as f32);
-        p.circle_stroke(c, rr, Stroke::new(1.0_f32, Color32::from_white_alpha(14)));
-    }
-
-    for k in 0..3 {
-        let a = angle + k as f32 * TAU / 3.0;
-        let dir = Vec2::new(a.cos(), a.sin());
-        p.line_segment(
-            [c + dir * r * 0.36, c + dir * r * 0.93],
-            Stroke::new(r * 0.10, Color32::from_white_alpha(20)),
-        );
-    }
-
-    match cover {
-        Some(tex) => draw_cover_disc(p, tex.id(), c, r * 0.32, angle),
+    // Con la copertina il rapporto si inverte: la copertina occupa quasi
+    // tutto il disco, come la copertina di un disco moderno, e resta solo
+    // un sottile bordo di vinile con i solchi. Senza copertina resta il
+    // vinile classico con la sua etichetta centrale.
+    let label_r = match cover {
+        Some(tex) => {
+            for rr in [0.93, 0.97] {
+                p.circle_stroke(c, r * rr, Stroke::new(1.0_f32, Color32::from_white_alpha(18)));
+            }
+            draw_cover_disc(p, tex.id(), c, r * 0.90, angle);
+            p.circle_stroke(
+                c,
+                r * 0.90,
+                Stroke::new(1.0_f32, Color32::from_black_alpha(70)),
+            );
+            // Riflesso leggero che gira con il disco, senza coprire la copertina.
+            for k in 0..3 {
+                let a = angle + k as f32 * TAU / 3.0;
+                let dir = Vec2::new(a.cos(), a.sin());
+                p.line_segment(
+                    [c + dir * r * 0.20, c + dir * r * 0.87],
+                    Stroke::new(r * 0.08, Color32::from_white_alpha(13)),
+                );
+            }
+            // Cerchietto centrale ben visibile sopra la copertina, come il
+            // centro/etichetta dei dischi di una volta: così si capisce
+            // subito che è un disco che gira.
+            p.circle_filled(c, r * 0.16, ACCENT);
+            p.circle_stroke(
+                c,
+                r * 0.16,
+                Stroke::new(1.5_f32, Color32::from_white_alpha(90)),
+            );
+            p.circle_stroke(
+                c,
+                r * 0.115,
+                Stroke::new(1.0_f32, Color32::from_white_alpha(55)),
+            );
+            r * 0.16
+        }
         None => {
+            for k in 1..=8 {
+                let rr = r * (0.36 + 0.07 * k as f32);
+                p.circle_stroke(c, rr, Stroke::new(1.0_f32, Color32::from_white_alpha(14)));
+            }
+            for k in 0..3 {
+                let a = angle + k as f32 * TAU / 3.0;
+                let dir = Vec2::new(a.cos(), a.sin());
+                p.line_segment(
+                    [c + dir * r * 0.36, c + dir * r * 0.93],
+                    Stroke::new(r * 0.10, Color32::from_white_alpha(20)),
+                );
+            }
             p.circle_filled(c, r * 0.30, ACCENT);
             p.circle_stroke(c, r * 0.30, Stroke::new(1.0_f32, Color32::from_white_alpha(40)));
+            r * 0.30
         }
-    }
+    };
 
-    let dot = c + Vec2::new(angle.cos(), angle.sin()) * r * 0.20;
-    p.circle_filled(dot, r * 0.035, Color32::WHITE);
-    p.circle_filled(c, r * 0.04, Color32::BLACK);
+    // Puntino sull'etichetta: gira col disco e rende visibile la rotazione.
+    let dot = c + Vec2::new(angle.cos(), angle.sin()) * label_r * 0.62;
+    p.circle_filled(dot, (r * 0.032).max(2.5), Color32::WHITE);
+    // Foro centrale.
+    p.circle_filled(c, r * 0.038, Color32::BLACK);
+    p.circle_stroke(
+        c,
+        r * 0.038,
+        Stroke::new(1.0_f32, Color32::from_white_alpha(70)),
+    );
 }
 
 /// Bottone pieno per donazioni e link esterni.
@@ -2702,6 +2881,331 @@ fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, options: &
     changed
 }
 
+
+impl App {
+    fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool) {
+        self.fullscreen = on;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
+        ctx.request_repaint();
+    }
+
+    /// Schermata a schermo intero: in alto a sinistra il gruppo con il
+    /// disco che gira (copertina grande + cerchietto centrale), il nome
+    /// della traccia e l'artista; il resto dello schermo è per gli effetti
+    /// colorati leggeri (aloni, anelli, onde e barre disegnati a vettore,
+    /// poche decine di forme, circa 30 aggiornamenti al secondo mentre
+    /// suona, fermi in pausa). Le barre sono un'animazione musicale, non
+    /// un analizzatore audio reale: leggerlo richiederebbe di riscrivere
+    /// il percorso audio, troppo rischioso per un effetto decorativo.
+    fn fullscreen_ui(&mut self, ctx: &egui::Context, dark: bool) {
+        let t = self.tr();
+        let playing = self.player.as_ref().map_or(false, |p| p.is_playing());
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::none().fill(if dark {
+                    Color32::from_rgb(9, 11, 17)
+                } else {
+                    Color32::from_rgb(238, 241, 248)
+                }),
+            )
+            .show(ctx, |ui| {
+                let rect = ui.max_rect();
+                let p = ui.painter().clone();
+                let fx = self.fx_time;
+                let palette: Vec<Color32> = if self.cover_palette.is_empty() {
+                    vec![
+                        ACCENT,
+                        Color32::from_rgb(45, 190, 200),
+                        Color32::from_rgb(140, 95, 240),
+                        Color32::from_rgb(235, 95, 160),
+                    ]
+                } else {
+                    self.cover_palette.clone()
+                };
+                let col = |i: usize, alpha: u8| {
+                    let c = palette[i % palette.len()];
+                    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), alpha)
+                };
+                let min_dim = rect.width().min(rect.height());
+
+                // Aloni morbidi che si muovono piano (5 forme x 3 veli).
+                for i in 0..5 {
+                    let fi = i as f32;
+                    let cx = rect.left()
+                        + rect.width()
+                            * (0.5 + 0.38 * (fx * 0.11 + fi * 1.7).sin());
+                    let cy = rect.top()
+                        + rect.height()
+                            * (0.52 + 0.34 * (fx * 0.09 + fi * 2.3).cos());
+                    let base_r = min_dim * (0.20 + 0.035 * fi);
+                    // Più veli con poca opacità: alone morbido, niente
+                    // cerchi netti uno dentro l'altro.
+                    for (k, alpha) in
+                        [(1.0, 7u8), (0.82, 8), (0.64, 10), (0.46, 12), (0.30, 14)]
+                    {
+                        p.circle_filled(
+                            egui::pos2(cx, cy),
+                            base_r * k,
+                            col(i, if dark { alpha } else { alpha / 2 }),
+                        );
+                    }
+                }
+
+                // Disco in alto a sinistra.
+                let margin = (min_dim * 0.055).clamp(24.0, 56.0);
+                let disc = (min_dim * 0.44).clamp(170.0, 430.0);
+                let disc_c = rect.min + Vec2::new(margin + disc * 0.5, margin + disc * 0.5);
+                // Anelli che si allargano dal disco e svaniscono.
+                for k in 0..3 {
+                    let phase = (fx * 0.14 + k as f32 / 3.0) % 1.0;
+                    p.circle_stroke(
+                        disc_c,
+                        disc * 0.5 * (1.06 + phase * 0.42),
+                        Stroke::new(
+                            2.0_f32,
+                            col(k, ((1.0 - phase) * 80.0) as u8),
+                        ),
+                    );
+                }
+                draw_vinyl_at(&p, disc_c, disc, self.angle, dark, self.cover_tex.as_ref());
+
+                // Onda leggera a metà schermo.
+                let wave_y = rect.top() + rect.height() * 0.66;
+                let pts: Vec<egui::Pos2> = (0..=72)
+                    .map(|i| {
+                        let x = i as f32 / 72.0;
+                        let y = wave_y
+                            + (x * 9.0 + fx * 1.7).sin() * min_dim * 0.022
+                            + (x * 23.0 - fx * 2.6).sin() * min_dim * 0.010;
+                        egui::pos2(rect.left() + x * rect.width(), y)
+                    })
+                    .collect();
+                p.add(egui::Shape::line(pts, Stroke::new(2.0_f32, col(1, 110))));
+
+                // Barre colorate in basso (animazione, non spettro reale).
+                let bars = 36usize;
+                let bar_area_h = rect.height() * 0.16;
+                let slot = rect.width() / bars as f32;
+                for i in 0..bars {
+                    let fi = i as f32;
+                    let h = bar_area_h
+                        * (0.22
+                            + 0.38 * (0.5 + 0.5 * (fx * 2.1 + fi * 0.55).sin())
+                            + 0.30 * (0.5 + 0.5 * (fx * 3.4 + fi * 1.31).sin()));
+                    let x = rect.left() + slot * fi + slot * 0.22;
+                    let bar = Rect::from_min_max(
+                        egui::pos2(x, rect.bottom() - h),
+                        egui::pos2(x + slot * 0.56, rect.bottom()),
+                    );
+                    p.rect_filled(bar, Rounding::same(4.0), col(i, if dark { 150 } else { 110 }));
+                }
+
+                // Nome traccia e artista accanto al disco, in alto a
+                // sinistra, allineati al centro del disco.
+                let text_x = rect.left() + margin + disc + 34.0;
+                let text_w = (rect.right() - margin - text_x).max(180.0);
+                let title_size = (rect.width() * 0.030).clamp(26.0, 46.0);
+                let text_rect = Rect::from_min_size(
+                    egui::pos2(text_x, rect.top() + margin),
+                    Vec2::new(text_w, disc),
+                );
+                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(text_rect), |ui| {
+                    ui.vertical(|ui| {
+                        ui.add_space((disc * 0.5 - title_size * 1.55).max(0.0));
+                        let title = self.title();
+                        let title_color = if dark {
+                            Color32::WHITE
+                        } else {
+                            Color32::from_rgb(24, 28, 38)
+                        };
+                        // A schermo intero il titolo lungo va a capo
+                        // invece di troncare: c'è spazio.
+                        ui.add(egui::Label::new(
+                            RichText::new(&title)
+                                .size(title_size)
+                                .strong()
+                                .color(title_color),
+                        ))
+                        .on_hover_text(title);
+                        if let Some(a) = self.artist() {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&a)
+                                        .size(title_size * 0.55)
+                                        // Colore copertina schiarito: resta
+                                        // leggibile sopra gli aloni.
+                                        .color({
+                                            let c = col(0, 255);
+                                            Color32::from_rgb(
+                                                ((c.r() as u16 + 255) / 2) as u8,
+                                                ((c.g() as u16 + 255) / 2) as u8,
+                                                ((c.b() as u16 + 255) / 2) as u8,
+                                            )
+                                        }),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(a);
+                        }
+                        ui.add_space(10.0);
+                        if let Some(i) = self.current {
+                            ui.label(
+                                RichText::new(
+                                    t.track_position
+                                        .replace("{i}", &(i + 1).to_string())
+                                        .replace("{n}", &self.tracks.len().to_string()),
+                                )
+                                .size(15.0)
+                                .color(muted(dark)),
+                            );
+                            let next_idx = if i + 1 < self.tracks.len() {
+                                Some(i + 1)
+                            } else if self.settings.repeat && !self.tracks.is_empty() {
+                                Some(0)
+                            } else {
+                                None
+                            };
+                            if let Some(n) = next_idx {
+                                if n != i {
+                                    let next_title = self.track_title(n);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(
+                                                t.next_up.replace("{title}", &next_title),
+                                            )
+                                            .size(15.0)
+                                            .color(muted(dark)),
+                                        )
+                                        .truncate(),
+                                    )
+                                    .on_hover_text(next_title);
+                                }
+                            }
+                        }
+                    });
+                });
+
+                // Uscita visibile in alto a destra (oltre a Esc).
+                let exit_rect = Rect::from_min_size(
+                    egui::pos2(rect.right() - margin - 190.0, rect.top() + margin * 0.6),
+                    Vec2::new(190.0, 36.0),
+                );
+                let mut exit = false;
+                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(exit_rect), |ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .button(
+                                RichText::new(format!("× {}  (Esc)", t.exit_fullscreen))
+                                    .size(14.0),
+                            )
+                            .clicked()
+                        {
+                            exit = true;
+                        }
+                    });
+                });
+                if exit {
+                    self.set_fullscreen(ctx, false);
+                    return;
+                }
+
+                // Progresso e comandi essenziali in basso al centro,
+                // sopra le barre.
+                let ctrl_w = (rect.width() * 0.62).clamp(340.0, 760.0);
+                let ctrl_rect = Rect::from_min_size(
+                    egui::pos2(
+                        rect.center().x - ctrl_w * 0.5,
+                        rect.bottom() - bar_area_h - 132.0,
+                    ),
+                    Vec2::new(ctrl_w, 126.0),
+                );
+                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(ctrl_rect), |ui| {
+                    ui.vertical_centered(|ui| {
+                        let (played, total) = self
+                            .player
+                            .as_ref()
+                            .map(|pl| (pl.played, pl.duration))
+                            .unwrap_or((Duration::ZERO, None));
+                        let frac_now = match total {
+                            Some(tt) if !tt.is_zero() => {
+                                (played.as_secs_f32() / tt.as_secs_f32()).clamp(0.0, 1.0)
+                            }
+                            _ => 0.0,
+                        };
+                        let shown = self.seek_drag.unwrap_or(frac_now);
+                        let shown_time = match (self.seek_drag, total) {
+                            (Some(f), Some(tt)) => {
+                                Duration::from_secs_f32(tt.as_secs_f32() * f)
+                            }
+                            _ => played,
+                        };
+                        let total_str = total.map_or("--:--".to_string(), fmt_time);
+                        ui.horizontal(|ui| {
+                            let w = ui.available_width();
+                            let bar_w = (w - 118.0).max(160.0);
+                            ui.add_space(((w - bar_w - 96.0) / 2.0).max(0.0));
+                            ui.label(
+                                RichText::new(fmt_time(shown_time))
+                                    .size(13.0)
+                                    .color(muted(dark)),
+                            );
+                            let (dragging, commit) =
+                                seek_bar(ui, shown, self.seek_drag, bar_w, dark);
+                            self.seek_drag = dragging;
+                            if let (Some(f), Some(tt)) = (commit, total) {
+                                self.seek(Duration::from_secs_f32(tt.as_secs_f32() * f));
+                            }
+                            ui.label(
+                                RichText::new(total_str).size(13.0).color(muted(dark)),
+                            );
+                        });
+                        ui.add_space(6.0);
+                        let has_tracks = !self.tracks.is_empty();
+                        ui.horizontal(|ui| {
+                            let w = ui.available_width();
+                            ui.add_space(((w - 330.0) / 2.0).max(0.0));
+                            if icon_button(ui, Icon::Prev, t.prev, false, has_tracks, 44.0) {
+                                self.prev();
+                            }
+                            let tip = if playing { t.pause } else { t.play };
+                            if play_button_sized(ui, playing, has_tracks, tip, 62.0) {
+                                if self.current.is_some() {
+                                    if let Some(pl) = self.player.as_mut() {
+                                        pl.toggle();
+                                    }
+                                } else if has_tracks {
+                                    self.play_index(0);
+                                }
+                            }
+                            if icon_button(ui, Icon::Next, t.next, false, has_tracks, 44.0) {
+                                self.next();
+                            }
+                            ui.add_space(14.0);
+                            let _ = icon_button(ui, Icon::Volume, t.volume, false, false, 28.0);
+                            let mut volume = self.settings.volume;
+                            let slider = egui::Slider::new(&mut volume, 0.0..=1.0)
+                                .show_value(false)
+                                .trailing_fill(true);
+                            if ui.add(slider).changed() {
+                                self.settings.volume = volume;
+                                if let Some(pl) = self.player.as_mut() {
+                                    pl.set_volume(volume);
+                                }
+                            }
+                            if ui.input(|i| i.pointer.any_released()) {
+                                self.settings.save();
+                            }
+                        });
+                        if let Some(msg) = &self.message {
+                            let color = if self.message_error { ERROR } else { ACCENT };
+                            ui.colored_label(color, msg);
+                        }
+                    });
+                });
+            });
+    }
+}
+
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         apply_style(ctx, self.settings.dark);
@@ -2776,10 +3280,15 @@ impl eframe::App for App {
 
         if self.cover_for != self.current {
             self.cover_for = self.current;
-            self.cover_tex = self
+            let bytes = self
                 .current
-                .and_then(|i| self.tracks[i].cover.as_deref())
-                .and_then(|bytes| load_cover(ctx, bytes));
+                .and_then(|i| self.tracks[i].cover.as_deref());
+            let (tex, palette) = match bytes {
+                Some(b) => (load_cover(ctx, b), cover_palette(b)),
+                None => (None, Vec::new()),
+            };
+            self.cover_tex = tex;
+            self.cover_palette = palette;
         }
 
         let now = Instant::now();
@@ -2789,10 +3298,26 @@ impl eframe::App for App {
         let playing = self.player.as_ref().map_or(false, |p| p.is_playing());
         if playing {
             self.angle = (self.angle + dt * SPIN_SPEED) % TAU;
+            self.fx_time += dt;
             if let Some(p) = self.player.as_mut() {
                 p.played += Duration::from_secs_f32(dt);
             }
-            ctx.request_repaint();
+            if self.fullscreen {
+                // Effetti leggeri: circa 30 aggiornamenti al secondo
+                // bastano e non impegnano GPU/CPU.
+                ctx.request_repaint_after(Duration::from_millis(33));
+            } else {
+                ctx.request_repaint();
+            }
+        }
+
+        // Schermo intero: Esc esce, F11 entra/esce.
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.fullscreen {
+            self.set_fullscreen(ctx, false);
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+            let on = !self.fullscreen;
+            self.set_fullscreen(ctx, on);
         }
 
         if self.current.is_some() && self.player.as_ref().map_or(false, |p| p.is_finished()) {
@@ -2815,8 +3340,11 @@ impl eframe::App for App {
             }
         }
 
+        if self.fullscreen {
+            self.fullscreen_ui(ctx, dark);
+        } else {
         egui::TopBottomPanel::top("top")
-            .frame(egui::Frame::none().inner_margin(egui::Margin::symmetric(10.0, 4.0)))
+            .frame(egui::Frame::none().inner_margin(egui::Margin::symmetric(10.0, 3.0)))
             .show(ctx, |ui| {
                 egui::menu::bar(ui, |ui| {
                     ui.label(
@@ -2859,6 +3387,16 @@ impl eframe::App for App {
                             self.settings.show_list = !self.settings.show_list;
                             self.settings.save();
                         }
+                        if icon_button(
+                            ui,
+                            Icon::Fullscreen,
+                            self.tr().fullscreen,
+                            false,
+                            true,
+                            28.0,
+                        ) {
+                            self.set_fullscreen(ctx, true);
+                        }
                         if icon_button(ui, Icon::Info, self.tr().about, self.show_info, true, 28.0)
                         {
                             self.show_info = !self.show_info;
@@ -2871,7 +3409,9 @@ impl eframe::App for App {
         if self.settings.show_list {
             egui::SidePanel::right("playlist")
                 .resizable(true)
-                .default_width(262.0)
+                .default_width(240.0)
+                .min_width(210.0)
+                .max_width(340.0)
                 .frame(
                     egui::Frame::none()
                         .fill(if dark {
@@ -2965,6 +3505,15 @@ impl eframe::App for App {
                                     .clone()
                                     .unwrap_or_default();
                                 let text_color = ui.visuals().text_color();
+                                // Lascia spazio alla durata a destra: il
+                                // titolo si tronca con i puntini invece di
+                                // sbordare fuori dalla riga.
+                                let title = truncate_to_width(
+                                    p,
+                                    &title,
+                                    FontId::proportional(13.0),
+                                    rect.width() - 52.0,
+                                );
                                 p.text(
                                     rect.min + Vec2::new(10.0, 4.0),
                                     Align2::LEFT_TOP,
@@ -2973,6 +3522,12 @@ impl eframe::App for App {
                                     if selected { ACCENT } else { text_color },
                                 );
                                 if !subtitle.is_empty() {
+                                    let subtitle = truncate_to_width(
+                                        p,
+                                        &subtitle,
+                                        FontId::proportional(11.0),
+                                        rect.width() - 20.0,
+                                    );
                                     p.text(
                                         rect.min + Vec2::new(10.0, 19.0),
                                         Align2::LEFT_TOP,
@@ -3005,23 +3560,46 @@ impl eframe::App for App {
                 });
         }
 
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::none()
+                    .fill(if dark {
+                        Color32::from_rgb(17, 19, 23)
+                    } else {
+                        Color32::from_rgb(244, 246, 250)
+                    })
+                    .inner_margin(egui::Margin::symmetric(6.0, 4.0)),
+            )
+            .show(ctx, |ui| {
             ui.vertical_centered(|ui| {
-                ui.add_space(6.0);
+                ui.add_space(4.0);
                 let avail = ui.available_height();
-                let size = (avail - 196.0)
-                    .min(ui.available_width() - 24.0)
-                    .clamp(110.0, 300.0);
+                // Disco leggermente più piccolo della 2.1.2 (max 300 -> 258):
+                // lo spazio liberato va al testo della canzone ai lati.
+                let size = (avail - 188.0)
+                    .min(ui.available_width() - 16.0)
+                    .clamp(104.0, 258.0);
                 draw_vinyl(ui, self.angle, size, dark, self.cover_tex.as_ref());
 
-                ui.add_space(10.0);
-                ui.label(RichText::new(self.title()).size(19.0).strong());
+                ui.add_space(8.0);
+                // Titolo e artista su tutta la larghezza disponibile: si
+                // tronca solo se davvero non ci sta (con i puntini), e il
+                // testo completo si legge passando il mouse sopra.
+                let title = self.title();
+                ui.add(
+                    egui::Label::new(RichText::new(&title).size(18.0).strong()).truncate(),
+                )
+                .on_hover_text(title);
                 if let Some(a) = self.artist() {
-                    ui.label(RichText::new(a).size(14.0).color(muted(dark)));
+                    ui.add(
+                        egui::Label::new(RichText::new(&a).size(14.0).color(muted(dark)))
+                            .truncate(),
+                    )
+                    .on_hover_text(a);
                 } else {
                     ui.label(RichText::new(" ").size(14.0));
                 }
-                ui.add_space(6.0);
+                ui.add_space(4.0);
 
                 // Tempi ai lati della barra di avanzamento.
                 let (played, total) = self
@@ -3043,8 +3621,8 @@ impl eframe::App for App {
                 let total_str = total.map_or("--:--".to_string(), fmt_time);
                 ui.horizontal(|ui| {
                     let w = ui.available_width();
-                    let bar_w = (w - 150.0).clamp(140.0, 260.0);
-                    ui.add_space(((w - bar_w - 110.0) / 2.0).max(0.0));
+                    let bar_w = (w - 118.0).clamp(150.0, 300.0);
+                    ui.add_space(((w - bar_w - 96.0) / 2.0).max(0.0));
                     ui.label(
                         RichText::new(fmt_time(shown_time))
                             .size(12.0)
@@ -3059,12 +3637,12 @@ impl eframe::App for App {
                 });
 
                 // Comandi: precedente, play/pausa, successivo, ripeti, volume.
-                ui.add_space(6.0);
+                ui.add_space(4.0);
                 let has_tracks = !self.tracks.is_empty();
                 ui.horizontal(|ui| {
                     let w = ui.available_width();
                     ui.add_space(((w - 210.0) / 2.0).max(0.0));
-                    if icon_button(ui, Icon::Prev, self.tr().prev, false, has_tracks, 38.0) {
+                    if icon_button(ui, Icon::Prev, self.tr().prev, false, has_tracks, 36.0) {
                         self.prev();
                     }
                     let is_playing = self.player.as_ref().map_or(false, |p| p.is_playing());
@@ -3082,7 +3660,7 @@ impl eframe::App for App {
                             self.play_index(0);
                         }
                     }
-                    if icon_button(ui, Icon::Next, self.tr().next, false, has_tracks, 38.0) {
+                    if icon_button(ui, Icon::Next, self.tr().next, false, has_tracks, 36.0) {
                         self.next();
                     }
                     if icon_button(
@@ -3091,18 +3669,18 @@ impl eframe::App for App {
                         self.tr().repeat,
                         self.settings.repeat,
                         true,
-                        34.0,
+                        32.0,
                     ) {
                         self.settings.repeat = !self.settings.repeat;
                         self.settings.save();
                     }
                 });
 
-                ui.add_space(4.0);
+                ui.add_space(2.0);
                 ui.horizontal(|ui| {
                     let w = ui.available_width();
                     ui.add_space(((w - 170.0) / 2.0).max(0.0));
-                    let _ = icon_button(ui, Icon::Volume, self.tr().volume, false, false, 26.0);
+                    let _ = icon_button(ui, Icon::Volume, self.tr().volume, false, false, 24.0);
                     let mut volume = self.settings.volume;
                     let slider = egui::Slider::new(&mut volume, 0.0..=1.0)
                         .show_value(false)
@@ -3128,6 +3706,8 @@ impl eframe::App for App {
                 }
             });
         });
+
+        } // fine interfaccia normale (non a schermo intero)
 
         // Finestra Impostazioni.
         if self.show_settings {
@@ -3303,6 +3883,31 @@ impl eframe::App for App {
                 Color32::WHITE,
             );
         }
+
+        // Altezza compatta in base al numero di brani: si riadatta
+        // all'avvio e quando il numero di brani o la visibilità della
+        // playlist cambiano (aggiunta, rimozione, svuotamento, nuova
+        // playlist), mai oltre il massimo della 2.1.2. La larghezza
+        // scelta dall'utente resta com'è, e se la finestra è massimizzata
+        // o a schermo intero non viene toccata.
+        let size_key = (self.tracks.len(), self.settings.show_list);
+        if !self.fullscreen && self.sized_for != Some(size_key) {
+            self.sized_for = Some(size_key);
+            let maximized = ctx.input(|i| {
+                i.viewport().maximized.unwrap_or(false)
+                    || i.viewport().fullscreen.unwrap_or(false)
+            });
+            if !maximized {
+                let height = compact_window_height(size_key.0, size_key.1);
+                let screen = ctx.screen_rect();
+                if (screen.height() - height).abs() > 1.0 {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(
+                        screen.width().max(440.0),
+                        height,
+                    )));
+                }
+            }
+        }
     }
 }
 
@@ -3364,7 +3969,7 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title(Lang::It.tr().window_title)
             .with_icon(disc_icon(256))
-            .with_inner_size([620.0, 560.0])
+            .with_inner_size([WINDOW_WIDTH, WINDOW_MIN_HEIGHT])
             .with_min_inner_size([440.0, 460.0])
             .with_drag_and_drop(true),
         ..Default::default()
@@ -3435,6 +4040,22 @@ mod tests {
         let encoded = thumbnail::encode_paths(&paths);
         assert_eq!(thumbnail::decode_paths(&encoded), paths);
         assert!(thumbnail::decode_paths(&[0]).is_empty());
+    }
+
+    #[test]
+    fn compact_height_by_track_count() {
+        // Pochi brani: minimo compatto, niente area vuota sotto la playlist.
+        assert_eq!(compact_window_height(0, true), WINDOW_MIN_HEIGHT);
+        assert_eq!(compact_window_height(1, true), WINDOW_MIN_HEIGHT);
+        assert_eq!(compact_window_height(9, true), WINDOW_MIN_HEIGHT);
+        // Cresce solo quando le righe non ci stanno più...
+        assert!(compact_window_height(11, true) > WINDOW_MIN_HEIGHT);
+        // ...ma con tantissimi brani non supera mai il massimo della 2.1.2:
+        // oltre, la playlist scorre al suo interno.
+        assert_eq!(compact_window_height(12, true), WINDOW_MAX_HEIGHT);
+        assert_eq!(compact_window_height(500, true), WINDOW_MAX_HEIGHT);
+        // Playlist nascosta: sempre il minimo.
+        assert_eq!(compact_window_height(500, false), WINDOW_MIN_HEIGHT);
     }
 
     #[test]

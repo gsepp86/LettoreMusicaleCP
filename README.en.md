@@ -2,7 +2,7 @@
 
 🇮🇹 [Versione italiana](README.md)
 
-Modern, no-frills music player for Windows: a vinyl record spins while music plays, the album cover becomes the record label, and the playlist stays on the right.
+Modern, no-frills music player for Windows: a record spins while music plays: the album cover fills almost the whole disc, with the small centre label like records used to have, and the playlist stays on the right.
 
 🌐 **Language:** the program interface is available in **English** and Italian.
 
@@ -10,7 +10,8 @@ Modern, no-frills music player for Windows: a vinyl record spins while music pla
 
 ## Features
 
-- Animated vinyl with cover art from file tags
+- Full-screen effects view (top-right button or F11, Esc to exit): spinning disc with track title and artist at the top left, light colourful effects tinted from the cover art
+- Animated disc with cover art from file tags shown large across almost the whole disc, centre label included; compact window height that adapts to the number of tracks (never larger than before, the playlist scrolls inside)
 - Resizable side playlist, seek bar, next/previous with auto-advance
 - Light and dark theme, Italian or English interface
 - MP3, MP2, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, AIFF, CAF, MKA/WebM/MP4 audio, and WMA through Windows' built-in media system — no extra codecs or programs needed (DRM-protected WMA cannot be played; Windows N editions need Microsoft's free Media Feature Pack)
@@ -25,7 +26,7 @@ Modern, no-frills music player for Windows: a vinyl record spins while music pla
 
 ## Download
 
-Download **`LettoreMusicaleCP_Setup_2.1.2.exe`** (Windows installer) from the [Releases](https://github.com/gsepp86/LettoreMusicaleCP/releases) page of this repository and run it. A portable single-file version, `LettoreMusicaleCP-2.1.2.exe`, is available there too (the portable build does not register itself in Windows).
+Download **`LettoreMusicaleCP_Setup_2.1.3.exe`** (Windows installer) from the [Releases](https://github.com/gsepp86/LettoreMusicaleCP/releases) page of this repository and run it. A portable single-file version, `LettoreMusicaleCP-2.1.3.exe`, is available there too (the portable build does not register itself in Windows).
 
 To make it the default player on Windows 11: install it, then open **Settings → Apps → Default apps**, search for **Lettore Musicale CP**, and assign the extensions you want (for example `.mp3`, `.flac`, `.opus`, `.wma`, `.m3u8`). For build instructions, see the [Italian README](README.md).
 
