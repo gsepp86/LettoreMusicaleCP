@@ -1,4 +1,4 @@
-// Lettore Musicale CP 2.1.7: disco in vinile, playlist, tag e copertine.
+// Lettore Musicale CP 2.1.8: disco in vinile, playlist, tag e copertine.
 // Formati: MP3, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, AIFF, CAF, MP2,
 // MKA/WebM/MP4 (audio) diretti; WMA tramite Media Foundation di Windows.
 // ffmpeg resta solo un ripiego facoltativo, mai obbligatorio.
@@ -79,7 +79,7 @@ fn set_accent_idx(idx: usize) {
 }
 const PAYPAL: Color32 = Color32::from_rgb(0, 112, 186);
 const ERROR: Color32 = Color32::from_rgb(214, 82, 82);
-const VERSION: &str = "2.1.7";
+const VERSION: &str = "2.1.8";
 // Misure finestra: interfaccia leggermente più compatta della 2.1.2
 // (620x560). L'altezza si adatta al numero di brani, ma non supera mai
 // il massimo attuale di 560: oltre, la playlist scorre al suo interno.
@@ -106,6 +106,12 @@ const UPDATE_API: &str =
     "https://api.github.com/repos/gsepp86/LettoreMusicaleCP/releases/latest";
 const DONATE_URL: &str = "https://paypal.me/PeppeCP";
 const SPIN_SPEED: f32 = 1.6; // radianti al secondo
+
+/// Passo di animazione per fotogramma: tempo reale con tetto di
+/// 50 ms, così un fotogramma in ritardo non fa saltare il disco.
+fn anim_step(dt: f32) -> f32 {
+    dt.clamp(0.0, 0.05)
+}
 const OUT_RATE: u32 = 48_000;
 const OUT_CHANNELS: u16 = 2;
 
@@ -238,7 +244,7 @@ const TR_IT: Tr = Tr {
     screensaver_style_hint: "Minimale: sfondo calmo e scuro, come un salvaschermo. Completa: gli effetti di sempre.",
     screensaver_exit_hint: "Muovi il mouse per uscire",
     scratch: "Scratch sul disco (DJ)",
-    scratch_hint: "Trascina il disco in cerchio per fare scratch e spostare il brano avanti e indietro. Al rilascio la riproduzione riprende dalla nuova posizione.",
+    scratch_hint: "Trascina il disco in cerchio per fare scratch accentuato e spostare il brano avanti e indietro: un giro sposta circa 3 secondi e il suono si piega forte seguendo la mano. Al rilascio la riproduzione riprende dalla nuova posizione.",
     color_theme: "Colore",
     color_names: ["Azzurro CP", "Viola", "Verde", "Arancio", "Rosa", "Grafite"],
     show_solo: "Mostra solo brano",
@@ -324,7 +330,7 @@ const TR_EN: Tr = Tr {
     screensaver_style_hint: "Minimal: a calm, dark background, like a screensaver. Full: the usual effects.",
     screensaver_exit_hint: "Move the mouse to exit",
     scratch: "Disc scratch (DJ)",
-    scratch_hint: "Drag the disc in a circle to scratch and move the track forwards and backwards. On release, playback resumes from the new position.",
+    scratch_hint: "Drag the disc in a circle for a stronger scratch and move the track forwards and backwards: one turn moves about 3 seconds and the sound bends strongly with your hand. On release, playback resumes from the new position.",
     color_theme: "Colour",
     color_names: ["CP Blue", "Purple", "Green", "Orange", "Pink", "Graphite"],
     show_solo: "Show track only",
@@ -608,8 +614,11 @@ fn system_idle() -> Option<Duration> {
 }
 
 
-/// Secondi di brano per giro completo di scratch (come un 33 giri).
-const SCRATCH_SECS_PER_TURN: f32 = 1.8;
+/// Secondi di brano per giro completo di scratch. Nella 2.1.7 erano
+/// 1,8 (come un 33 giri); Jos lo voleva più accentuato, quindi ora un
+/// giro sposta 3,0 secondi: a parità di movimento della mano il brano
+/// si sposta di due terzi in più, avanti e indietro.
+const SCRATCH_SECS_PER_TURN: f32 = 3.0;
 
 /// Differenza angolare più corta tra due angoli (attraversa ±π).
 fn angle_delta(from: f32, to: f32) -> f32 {
@@ -632,14 +641,35 @@ fn scratch_target(start: Duration, total_delta: f32, duration: Option<Duration>)
     Duration::from_secs_f32(secs.clamp(0.0, max))
 }
 
-/// Velocità di riproduzione mentre si trascina: legata alla velocità
-/// della mano (un giro in 1,8 s = velocità normale). All'indietro il
-/// motore non può suonare in reverse: velocità quasi zero e gli
-/// spostamenti indietro si sentono come scrub a scatti, non è audio
-/// inverso vero.
+/// Velocità di riproduzione mentre si trascina, legata alla velocità
+/// della mano con curva accentuata: un giro in 3,0 s = velocità
+/// normale (1x), ma la risposta è esponenziale (esponente 1,35), così
+/// anche i movimenti brevi avanti/indietro tipici da DJ piegano
+/// l'altezza in modo ben udibile: mano al doppio del normale ≈ 2,55x,
+/// al triplo ≈ 4,4x, a metà ≈ 0,39x. Tetto 4,5x per non strillare.
+/// All'indietro il motore non può suonare in reverse (non è audio
+/// inverso vero): tra uno scrub e l'altro suona un breve grano in
+/// avanti la cui velocità cresce con la mano (fino a 1,8x), così lo
+/// scrub indietro è fitto, ritmato e ben udibile invece che quasi
+/// muto come nella 2.1.7.
 fn scratch_speed(hand_rad_per_sec: f32) -> f32 {
     let normal = TAU / SCRATCH_SECS_PER_TURN;
-    (hand_rad_per_sec / normal).clamp(0.05, 3.0)
+    let ratio = hand_rad_per_sec / normal;
+    if ratio >= 0.0 {
+        ratio.powf(1.35).clamp(0.08, 4.5)
+    } else {
+        (0.35 + (-ratio).powf(1.2) * 0.55).clamp(0.35, 1.8)
+    }
+}
+
+/// Guadagno mentre si trascina (fattore sul volume dell'utente, mai
+/// sopra 1: niente clipping). Mano ferma sul disco = suono quasi
+/// trattenuto (0,25), come un vinile tenuto fermo; appena la mano si
+/// muove il volume risale in fretta fino a pieno, così lo scratch ha
+/// l'attacco ritmato da crossfader senza silenzi lunghi.
+fn scratch_gain(hand_rad_per_sec: f32) -> f32 {
+    let energy = (hand_rad_per_sec.abs() / 6.0).clamp(0.0, 1.0);
+    0.25 + 0.75 * energy.powf(0.6)
 }
 
 struct Scratch {
@@ -1671,6 +1701,16 @@ impl Player {
     fn set_speed(&mut self, speed: f32) {
         if let Some(sink) = &self.sink {
             sink.set_speed(speed);
+        }
+    }
+
+    /// Volume temporaneo da scratch: fattore sul volume dell'utente.
+    /// Con fattore 1 ripristina il volume normale. La dissolvenza è
+    /// già chiusa quando lo scratch parte, quindi tocca solo il canale
+    /// principale.
+    fn set_scratch_gain(&mut self, factor: f32) {
+        if let Some(sink) = &self.sink {
+            sink.set_volume(self.volume * factor.clamp(0.0, 1.0));
         }
     }
 
@@ -3486,19 +3526,22 @@ impl App {
         }
     }
 
-    /// Scratch DJ: trascinando il disco in cerchio la posizione del
-    /// brano segue la mano (un giro ≈ 1,8 s). Mentre trascini, la
-    /// velocità di riproduzione segue la mano (pitch che si piega);
-    /// all'indietro il motore non suona in reverse, quindi si sente
-    /// uno scrub a scatti mentre la posizione torna indietro: è
-    /// un'approssimazione, non audio inverso vero. Al rilascio si
-    /// riprende normale, o resta in pausa se era in pausa.
+    /// Scratch DJ accentuato: trascinando il disco in cerchio la
+    /// posizione del brano segue la mano (un giro ≈ 3,0 s). Mentre
+    /// trascini, velocità/altezza si piegano forte con la mano e il
+    /// volume ha l'attacco da crossfader (mano ferma = suono
+    /// trattenuto). All'indietro il motore non suona in reverse,
+    /// quindi si sente uno scrub fitto e ritmato mentre la posizione
+    /// torna indietro: è un'approssimazione, non audio inverso vero.
+    /// Al rilascio si riprende normale, o resta in pausa se era in
+    /// pausa.
     fn handle_scratch(&mut self, ctx: &egui::Context) {
         let modal_open = self.show_settings || self.show_info || self.pending_open.is_some();
         if !self.settings.scratch || self.fullscreen_auto || modal_open {
             if self.scratch.take().is_some() {
                 if let Some(pl) = self.player.as_mut() {
                     pl.set_speed(1.0);
+                    pl.set_scratch_gain(1.0);
                 }
             }
             return;
@@ -3560,14 +3603,16 @@ impl App {
                 sc.last_move = now;
                 if delta.abs() > 0.0005 {
                     sc.total_delta += delta;
-                    let inst = delta / dt;
-                    sc.velocity = sc.velocity * 0.6 + inst * 0.4;
+                    // Risposta reattiva ai movimenti brevi, con tetto
+                    // anti-salto per i picchi di un singolo fotogramma.
+                    let inst = (delta / dt).clamp(-25.0, 25.0);
+                    sc.velocity = sc.velocity * 0.35 + inst * 0.65;
                 }
             }
             // Mano ferma: la velocità decade, il suono rallenta.
             let idle_dt = now.duration_since(sc.last_move).as_secs_f32();
             if idle_dt > 0.03 {
-                sc.velocity *= (-idle_dt * 6.0).exp();
+                sc.velocity *= (-idle_dt * 9.0).exp();
             }
             self.angle = sc.start_angle + sc.total_delta;
             let duration = self.player.as_ref().and_then(|pl| pl.duration);
@@ -3577,15 +3622,19 @@ impl App {
                 pl.played = t;
                 if sc.was_playing {
                     pl.set_speed(scratch_speed(sc.velocity));
+                    pl.set_scratch_gain(scratch_gain(sc.velocity));
                 }
-                // Scrub: salti frequenti ma non a ogni fotogramma.
-                if now.duration_since(sc.last_seek) >= Duration::from_millis(90)
+                // Scrub fitto (ogni 50 ms, prima 90): all'indietro i
+                // grani si susseguono ritmati e ben udibili, senza
+                // chiedere un salto al decoder a ogni fotogramma.
+                if now.duration_since(sc.last_seek) >= Duration::from_millis(50)
                     && pl.has_sink()
                 {
                     sc.last_seek = now;
                     let _ = pl.try_seek(t);
                     if sc.was_playing {
                         pl.set_speed(scratch_speed(sc.velocity));
+                        pl.set_scratch_gain(scratch_gain(sc.velocity));
                     }
                 }
             }
@@ -3597,10 +3646,12 @@ impl App {
                     .unwrap_or_else(|| scratch_target(sc.start_played, sc.total_delta, duration));
                 if let Some(pl) = self.player.as_mut() {
                     pl.set_speed(1.0);
+                    pl.set_scratch_gain(1.0);
                 }
                 self.seek(t);
                 if let Some(pl) = self.player.as_mut() {
                     pl.set_speed(1.0);
+                    pl.set_scratch_gain(1.0);
                     // Da pausa resta in pausa alla nuova posizione.
                     pl.set_paused(!sc.was_playing);
                 }
@@ -4239,6 +4290,19 @@ impl App {
                 self.disc_center = Some(disc_c);
                 self.disc_radius = disc * 0.5;
                 draw_vinyl_at(&p, disc_c, disc, self.angle, dark, self.cover_tex.as_ref());
+                // Scratch in corso: anello del tema intorno al disco.
+                if let Some(sc) = &self.scratch {
+                    let a = accent();
+                    let alpha = (90.0 + (sc.velocity.abs() * 14.0).min(140.0)) as u8;
+                    p.circle_stroke(
+                        disc_c,
+                        disc * 0.5 + 4.0,
+                        Stroke::new(
+                            3.0_f32,
+                            Color32::from_rgba_unmultiplied(a.r(), a.g(), a.b(), alpha),
+                        ),
+                    );
+                }
 
                 // Onda leggera a metà schermo.
                 let wave_y = rect.top() + rect.height() * 0.66;
@@ -4483,7 +4547,8 @@ impl App {
     /// Animazione minimale da salvaschermo: sfondo scuro e calmo,
     /// pochi aloni lentissimi dai colori della copertina, disco e
     /// titolo discreti che derivano piano (niente elementi fissi
-    /// luminosi), circa 15 aggiornamenti al secondo. Si esce muovendo
+    /// luminosi), ridisegnata a ogni fotogramma (vsync) così il disco
+    /// gira fluido senza scatti. Si esce muovendo
     /// il mouse: niente comandi da premere.
     fn minimal_screensaver_ui(&mut self, ctx: &egui::Context) {
         let t = self.tr();
@@ -4684,26 +4749,26 @@ impl eframe::App for App {
 
         let playing = self.player.as_ref().map_or(false, |p| p.is_playing());
         if playing && self.scratch.is_none() {
-            self.angle = (self.angle + dt * SPIN_SPEED) % TAU;
-            self.fx_time += dt;
+            // Animazione sul tempo reale, ma con tetto per fotogramma:
+            // se un fotogramma arriva tardi (carico momentaneo) il
+            // disco non fa un salto in avanti, recupera in modo
+            // continuo. La posizione del brano usa invece il tempo
+            // reale pieno.
+            let anim_dt = anim_step(dt);
+            self.angle = (self.angle + anim_dt * SPIN_SPEED) % TAU;
+            self.fx_time += anim_dt;
             if let Some(p) = self.player.as_mut() {
                 p.played += Duration::from_secs_f32(dt);
                 p.update_fade(Duration::from_secs_f32(dt));
             }
             self.maybe_start_crossfade();
-            if self.fullscreen {
-                // Effetti leggeri: circa 30 aggiornamenti al secondo
-                // bastano e non impegnano GPU/CPU; la minimale da
-                // salvaschermo ne fa circa 15.
-                let ms = if self.fullscreen_auto && self.auto_minimal {
-                    66
-                } else {
-                    33
-                };
-                ctx.request_repaint_after(Duration::from_millis(ms));
-            } else {
-                ctx.request_repaint();
-            }
+            // Ridisegno a ogni fotogramma (limitato dal vsync, circa
+            // 60 al secondo): prima il salvaschermo minimale chiedeva
+            // un ridisegno ogni 66 ms e quello completo ogni 33 ms,
+            // e il disco girava a scatti. Le forme sono vettoriali e
+            // leggere, la copertina è già in texture e non viene mai
+            // ricaricata per fotogramma.
+            ctx.request_repaint();
         }
 
         // Salvaschermo automatico: entrata dopo inattività del PC,
@@ -4759,11 +4824,14 @@ impl eframe::App for App {
                 if screensaver_should_exit(since, moved, clicked_or_key, input_seen) {
                     self.exit_screensaver(ctx);
                     saver_exited = true;
-                } else {
-                    // Anche in pausa: controllo leggero per l'uscita.
-                    ctx.request_repaint_after(Duration::from_millis(
-                        if self.auto_minimal { 66 } else { 100 },
-                    ));
+                } else if self.auto_minimal {
+                    // Minimale anche in pausa: gli aloni derivano piano
+                    // e devono muoversi fluidi (il disco resta fermo).
+                    ctx.request_repaint_after(Duration::from_millis(33));
+                } else if !playing {
+                    // Completa in pausa: effetti fermi, basta il
+                    // controllo leggero per l'uscita col mouse.
+                    ctx.request_repaint_after(Duration::from_millis(100));
                 }
             } else if self.settings.screensaver && !self.fullscreen {
                 let minimized =
@@ -5071,6 +5139,20 @@ impl eframe::App for App {
                     draw_vinyl(ui, self.angle, size, dark, self.cover_tex.as_ref());
                 self.disc_center = Some(c);
                 self.disc_radius = r;
+                // Scratch in corso: anello del tema intorno al disco,
+                // più acceso quanto più la mano si muove in fretta.
+                if let Some(sc) = &self.scratch {
+                    let a = accent();
+                    let alpha = (90.0 + (sc.velocity.abs() * 14.0).min(140.0)) as u8;
+                    ui.painter().circle_stroke(
+                        c,
+                        r + 3.0,
+                        Stroke::new(
+                            2.5_f32,
+                            Color32::from_rgba_unmultiplied(a.r(), a.g(), a.b(), alpha),
+                        ),
+                    );
+                }
 
                 ui.add_space(8.0);
                 // Titolo e artista su tutta la larghezza disponibile: si
@@ -5839,14 +5921,15 @@ mod tests {
         assert!((angle_delta(PI - 0.1, -PI + 0.1) - 0.2).abs() < 0.001);
         assert!((angle_delta(-PI + 0.1, PI - 0.1) + 0.2).abs() < 0.001);
         let dur = Some(Duration::from_secs(100));
-        // Un giro avanti = +1,8 s; mezzo giro indietro = -0,9 s.
+        // Scratch accentuato: un giro avanti = +3,0 s (prima 1,8);
+        // mezzo giro indietro = -1,5 s.
         assert_eq!(
             scratch_target(Duration::from_secs(10), TAU, dur),
-            Duration::from_secs_f32(11.8)
+            Duration::from_secs_f32(13.0)
         );
         assert_eq!(
             scratch_target(Duration::from_secs(10), -PI, dur),
-            Duration::from_secs_f32(9.1)
+            Duration::from_secs_f32(8.5)
         );
         // Limiti: inizio e quasi fine, niente salto traccia.
         assert_eq!(scratch_target(Duration::from_secs(1), -TAU * 3.0, dur), Duration::ZERO);
@@ -5854,10 +5937,30 @@ mod tests {
             scratch_target(Duration::from_secs(99), TAU * 3.0, dur),
             Duration::from_secs_f32(99.7)
         );
-        // Velocità mano: giro in 1,8 s = normale; indietro quasi zero.
-        assert!((scratch_speed(TAU / 1.8) - 1.0).abs() < 0.001);
-        assert!(scratch_speed(-5.0) <= 0.05);
-        assert!(scratch_speed(100.0) <= 3.0);
+        // Velocità mano: giro in 3,0 s = normale; curva accentuata:
+        // doppio del normale ≈ 2,55x, metà ≈ 0,39x, tetto 4,5x.
+        let normal = TAU / 3.0;
+        assert!((scratch_speed(normal) - 1.0).abs() < 0.001);
+        assert!((scratch_speed(normal * 2.0) - 2.55).abs() < 0.02);
+        assert!((scratch_speed(normal * 0.5) - 0.39).abs() < 0.02);
+        assert!(scratch_speed(100.0) <= 4.5);
+        assert!(scratch_speed(0.0) >= 0.08);
+        // All'indietro: grano udibile che cresce con la mano, tetto
+        // 1,8x (scrub ritmato, non audio inverso vero).
+        assert!(scratch_speed(-normal) > 0.8);
+        assert!(scratch_speed(-normal * 3.0) > scratch_speed(-normal));
+        assert!(scratch_speed(-100.0) <= 1.8);
+        // Guadagno crossfader: mano ferma trattenuta, mano veloce a
+        // pieno, mai sopra 1 (niente clipping).
+        assert!((scratch_gain(0.0) - 0.25).abs() < 0.001);
+        assert!(scratch_gain(3.0) > 0.7);
+        assert!((scratch_gain(20.0) - 1.0).abs() < 0.001);
+        assert!(scratch_gain(-20.0) <= 1.0);
+        // Fluidità salvaschermo: passo sul tempo reale, tetto 50 ms
+        // anti-salto; a 60 fps il disco avanza ~1,5° per fotogramma.
+        assert!((anim_step(1.0 / 60.0) - 1.0 / 60.0).abs() < 0.0001);
+        assert_eq!(anim_step(0.5), 0.05);
+        assert_eq!(anim_step(-1.0), 0.0);
     }
 
     #[test]
