@@ -1,4 +1,4 @@
-// Lettore Musicale CP 2.1.5: disco in vinile, playlist, tag e copertine.
+// Lettore Musicale CP 2.1.6: disco in vinile, playlist, tag e copertine.
 // Formati: MP3, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, AIFF, CAF, MP2,
 // MKA/WebM/MP4 (audio) diretti; WMA tramite Media Foundation di Windows.
 // ffmpeg resta solo un ripiego facoltativo, mai obbligatorio.
@@ -54,7 +54,7 @@ const ACCENT: Color32 = Color32::from_rgb(58, 140, 235);
 const ACCENT_DEEP: Color32 = Color32::from_rgb(38, 106, 189);
 const PAYPAL: Color32 = Color32::from_rgb(0, 112, 186);
 const ERROR: Color32 = Color32::from_rgb(214, 82, 82);
-const VERSION: &str = "2.1.5";
+const VERSION: &str = "2.1.6";
 // Misure finestra: interfaccia leggermente più compatta della 2.1.2
 // (620x560). L'altezza si adatta al numero di brani, ma non supera mai
 // il massimo attuale di 560: oltre, la playlist scorre al suo interno.
@@ -1642,6 +1642,23 @@ fn thumbnail_background(w: u32, h: u32, dark: bool, cover: Option<&[u8]>) -> Vec
     out
 }
 
+/// Misura iniziale del titolo nella mini anteprima, come frazione
+/// dell'altezza richiesta da Windows. Senza traccia il nome del
+/// programma va più piccolo: prima usava la misura grande dei titoli
+/// senza artista, basata solo sull'altezza, e in un'anteprima stretta
+/// andava a capo tre volte venendo tagliato in basso. La misura finale
+/// viene poi ridotta finché il testo misurato sta nel rettangolo.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn thumbnail_title_fraction(has_track: bool, has_artist: bool) -> f32 {
+    if !has_track {
+        0.19
+    } else if has_artist {
+        0.24
+    } else {
+        0.29
+    }
+}
+
 #[cfg(windows)]
 mod thumbnail {
     use std::sync::atomic::{AtomicIsize, Ordering};
@@ -1661,7 +1678,7 @@ mod thumbnail {
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, CreateFontW, CreateSolidBrush, DeleteDC,
         DeleteObject, DrawTextW, FillRect, SelectObject, SetBkMode, SetTextColor, BITMAPINFO,
-        BITMAPINFOHEADER, DIB_RGB_COLORS, DT_CENTER, DT_END_ELLIPSIS, DT_SINGLELINE, DT_VCENTER,
+        BITMAPINFOHEADER, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_SINGLELINE, DT_VCENTER,
         DT_WORDBREAK, HBITMAP, RGBQUAD, TRANSPARENT,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
@@ -1674,8 +1691,8 @@ mod thumbnail {
     const WM_DWMSENDICONICTHUMBNAIL: u32 = 0x0323;
     const WM_DWMSENDICONICLIVEPREVIEWBITMAP: u32 = 0x0326;
 
-    /// (titolo, artista, tema scuro, copertina) della miniatura.
-    static INFO: OnceLock<Mutex<(String, String, bool, Option<Vec<u8>>)>> = OnceLock::new();
+    /// (titolo, artista, tema scuro, copertina, traccia presente).
+    static INFO: OnceLock<Mutex<(String, String, bool, Option<Vec<u8>>, bool)>> = OnceLock::new();
     static OLD_PROC: AtomicIsize = AtomicIsize::new(0);
     static HWND_RAW: AtomicIsize = AtomicIsize::new(0);
     /// File inoltrati da una seconda istanza (doppio clic / Apri con
@@ -1785,9 +1802,15 @@ mod thumbnail {
         }
     }
 
-    fn info_slot() -> &'static Mutex<(String, String, bool, Option<Vec<u8>>)> {
+    fn info_slot() -> &'static Mutex<(String, String, bool, Option<Vec<u8>>, bool)> {
         INFO.get_or_init(|| {
-            Mutex::new(("Lettore Musicale CP".to_string(), String::new(), true, None))
+            Mutex::new((
+                "Lettore Musicale CP".to_string(),
+                String::new(),
+                true,
+                None,
+                false,
+            ))
         })
     }
 
@@ -1817,12 +1840,18 @@ mod thumbnail {
     }
 
     /// Aggiorna traccia/artista e fa ridisegnare l'anteprima da DWM.
-    pub fn set_info(title: String, artist: String, dark: bool, cover: Option<Vec<u8>>) {
+    pub fn set_info(
+        title: String,
+        artist: String,
+        dark: bool,
+        cover: Option<Vec<u8>>,
+        has_track: bool,
+    ) {
         if let Ok(mut slot) = info_slot().lock() {
-            if *slot == (title.clone(), artist.clone(), dark, cover.clone()) {
+            if *slot == (title.clone(), artist.clone(), dark, cover.clone(), has_track) {
                 return;
             }
-            *slot = (title, artist, dark, cover);
+            *slot = (title, artist, dark, cover, has_track);
         }
         let hwnd = HWND_RAW.load(Ordering::SeqCst);
         if hwnd != 0 {
@@ -1839,7 +1868,7 @@ mod thumbnail {
     /// Disegna la bitmap richiesta da DWM: solo titolo e artista, centrati,
     /// su sfondo copertina attenuata o colori sfumati. Niente interfaccia.
     unsafe fn make_bitmap(target_w: i32, target_h: i32) -> Option<HBITMAP> {
-        let (title, artist, dark, cover) = info_slot().lock().ok()?.clone();
+        let (title, artist, dark, cover, has_track) = info_slot().lock().ok()?.clone();
         let (tw, th) = (target_w.max(80), target_h.max(50));
 
         let mut info = BITMAPINFO {
@@ -1899,31 +1928,76 @@ mod thumbnail {
         let pad = (tw / 14).max(8);
         let has_artist = !artist.trim().is_empty();
 
-        // Titolo: grande e in grassetto, al massimo due righe.
-        let title_h = (th as f32 * if has_artist { 0.24 } else { 0.29 }) as i32;
-        let font = CreateFontW(
-            -title_h.max(12),
-            0,
-            0,
-            0,
-            700, // grassetto
-            0,
-            0,
-            0,
-            1, // DEFAULT_CHARSET
-            0,
-            0,
-            5, // CLEARTYPE_QUALITY
-            0,
-            &HSTRING::from("Segoe UI"),
-        );
-        let old_font = SelectObject(dc, font);
+        // Titolo in grassetto. Senza traccia il nome del programma va
+        // più piccolo e centrato; con traccia misure invariate. In
+        // ogni caso la misura viene ridotta finché il testo misurato
+        // (con le sue andate a capo) sta nel rettangolo: la sola
+        // proporzione con l'altezza tagliava i titoli nelle anteprime
+        // strette, come il nome del programma senza brano.
         let mut title_rect = RECT {
             left: pad,
-            top: if has_artist { th / 8 } else { th / 5 },
+            top: if has_artist {
+                th / 8
+            } else if has_track {
+                th / 5
+            } else {
+                th * 7 / 25
+            },
             right: tw - pad,
-            bottom: if has_artist { th * 5 / 8 } else { th * 4 / 5 },
+            bottom: if has_artist {
+                th * 5 / 8
+            } else if has_track {
+                th * 4 / 5
+            } else {
+                th * 18 / 25
+            },
         };
+        let make_title_font = |px: i32| {
+            CreateFontW(
+                -px.max(10),
+                0,
+                0,
+                0,
+                700, // grassetto
+                0,
+                0,
+                0,
+                1, // DEFAULT_CHARSET
+                0,
+                0,
+                5, // CLEARTYPE_QUALITY
+                0,
+                &HSTRING::from("Segoe UI"),
+            )
+        };
+        let mut title_h =
+            (th as f32 * super::thumbnail_title_fraction(has_track, has_artist)) as i32;
+        if !has_track {
+            // Anche un tetto legato alla larghezza: nelle anteprime
+            // strette è lei a decidere quante righe servono.
+            title_h = title_h.min(tw / 9);
+        }
+        title_h = title_h.max(10);
+        let font = loop {
+            let font = make_title_font(title_h);
+            let previous = SelectObject(dc, font);
+            let mut measure = title_rect;
+            let mut probe: Vec<u16> = title.encode_utf16().collect();
+            DrawTextW(
+                dc,
+                &mut probe,
+                &mut measure,
+                DT_CENTER | DT_WORDBREAK | DT_CALCRECT,
+            );
+            SelectObject(dc, previous);
+            let fits = measure.bottom - measure.top <= title_rect.bottom - title_rect.top;
+            if fits || title_h <= 10 {
+                break font;
+            }
+            let _ = DeleteObject(font);
+            title_h = (title_h * 9 / 10).max(10);
+        };
+        let old_font = SelectObject(dc, font);
         let mut title_w: Vec<u16> = title.encode_utf16().collect();
         if dark || has_cover {
             // Ombra leggera: il testo resta leggibile sulla copertina.
@@ -2155,6 +2229,17 @@ fn apply_style(ctx: &egui::Context, dark: bool) {
     } else {
         Color32::from_rgb(232, 236, 243)
     };
+    if !dark {
+        // Sul chiaro i pulsanti hanno comunque una linea sottile:
+        // si distinguono dallo sfondo senza diventare pesanti.
+        v.widgets.inactive.bg_stroke =
+            Stroke::new(1.0_f32, Color32::from_rgb(168, 179, 196));
+        v.widgets.hovered.bg_stroke =
+            Stroke::new(1.0_f32, Color32::from_rgb(138, 153, 175));
+        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT_DEEP);
+        v.widgets.open.bg_stroke =
+            Stroke::new(1.0_f32, Color32::from_rgb(138, 153, 175));
+    }
 
     style.visuals = v;
     style.spacing.item_spacing = Vec2::new(8.0, 6.0);
@@ -2222,6 +2307,24 @@ fn icon_button(
 
     let p = ui.painter();
     p.rect_filled(rect, Rounding::same(9.0), bg);
+    if !ui.visuals().dark_mode && !matches!(icon, Icon::Volume) {
+        // Linea sottile sul tema chiaro, delicata ma visibile;
+        // più marcata al passaggio del mouse, attenuata se disabilitato.
+        let outline = if active {
+            ACCENT_DEEP
+        } else if !enabled {
+            Color32::from_rgba_unmultiplied(168, 179, 196, 110)
+        } else if resp.hovered() {
+            Color32::from_rgb(138, 153, 175)
+        } else {
+            Color32::from_rgb(168, 179, 196)
+        };
+        p.rect_stroke(
+            rect.shrink(0.5),
+            Rounding::same(9.0),
+            Stroke::new(1.0_f32, outline),
+        );
+    }
     let c = rect.center();
     let s = size / 34.0;
     let v = |x: f32, y: f32| c + Vec2::new(x * s, y * s);
@@ -2348,6 +2451,13 @@ fn play_button_sized(
     let p = ui.painter();
     p.circle_filled(rect.center() + Vec2::new(0.0, 2.0), size * 0.5, Color32::from_black_alpha(50));
     p.circle_filled(rect.center(), size * 0.5, fill);
+    if !ui.visuals().dark_mode {
+        p.circle_stroke(
+            rect.center(),
+            size * 0.5 - 0.5,
+            Stroke::new(1.0_f32, ACCENT_DEEP.gamma_multiply(0.75)),
+        );
+    }
     let c = rect.center();
     let k = size / 48.0;
     let v = |x: f32, y: f32| c + Vec2::new(x * k, y * k);
@@ -3185,6 +3295,13 @@ fn draw_vinyl_at(
         Color32::from_black_alpha(if dark { 60 } else { 18 }),
     );
 
+    // Alone chiaro discreto sul tema scuro: il bordo esterno del
+    // disco si stacca dallo sfondo senza un contorno duro o
+    // tratteggiato. Sul chiaro lo stacco lo fa il contorno scuro.
+    if dark {
+        p.circle_filled(c, r * 1.035, Color32::from_white_alpha(10));
+        p.circle_filled(c, r * 1.018, Color32::from_white_alpha(16));
+    }
     let body = if dark {
         Color32::from_gray(21)
     } else {
@@ -3216,6 +3333,42 @@ fn draw_vinyl_at(
             }
             draw_soft_sheen(p, c, label_r, r * 0.93, angle, 22);
         }
+    }
+
+    // Bordo esterno ben leggibile in entrambi i temi: anello chiaro
+    // continuo sullo scuro, contorno scuro definito sul chiaro, con
+    // copertina chiara o scura e senza copertina. Sta sul filo del
+    // vinile, fuori dalla copertina smussata, che resta intatta.
+    if dark {
+        p.circle_stroke(
+            c,
+            r - 1.4,
+            Stroke::new(
+                2.6_f32,
+                Color32::from_rgba_unmultiplied(178, 196, 220, 185),
+            ),
+        );
+        p.circle_stroke(
+            c,
+            r - 4.2,
+            Stroke::new(1.2_f32, Color32::from_white_alpha(42)),
+        );
+    } else {
+        // Anche sul chiaro il bordo deve notarsi: contorno scuro
+        // definito e continuo, con un filo interno più morbido.
+        p.circle_stroke(
+            c,
+            r - 1.4,
+            Stroke::new(
+                2.6_f32,
+                Color32::from_rgba_unmultiplied(38, 46, 62, 205),
+            ),
+        );
+        p.circle_stroke(
+            c,
+            r - 4.2,
+            Stroke::new(1.2_f32, Color32::from_black_alpha(55)),
+        );
     }
 
     // Cerchio centrale ben visibile, come il centro/etichetta dei dischi
@@ -3701,18 +3854,19 @@ impl eframe::App for App {
         // copertina attenuata o colori sfumati, mai l'interfaccia.
         #[cfg(windows)]
         {
-            let (title, artist, cover) = match self.current {
+            let (title, artist, cover, has_track) = match self.current {
                 Some(i) => (
                     self.track_title(i),
                     self.tracks[i].artist.clone().unwrap_or_default(),
                     self.tracks[i].cover.clone(),
+                    true,
                 ),
-                None => (self.tr().app_name.to_string(), String::new(), None),
+                None => (self.tr().app_name.to_string(), String::new(), None, false),
             };
             let key = (self.current, title.clone(), dark, self.settings.lang);
             if self.thumb_key.as_ref() != Some(&key) {
                 self.thumb_key = Some(key);
-                thumbnail::set_info(title, artist, dark, cover);
+                thumbnail::set_info(title, artist, dark, cover, has_track);
             }
         }
 
@@ -4606,6 +4760,15 @@ mod tests {
             Some(Duration::from_secs(2))
         );
         assert_eq!(effective_crossfade(3.0, Duration::ZERO), None);
+    }
+
+    #[test]
+    fn thumbnail_title_smaller_without_track() {
+        // Senza traccia il nome programma è più piccolo che con
+        // traccia, con o senza artista: non deve più tagliarsi.
+        assert!(thumbnail_title_fraction(false, false) < thumbnail_title_fraction(true, true));
+        assert!(thumbnail_title_fraction(false, false) < thumbnail_title_fraction(true, false));
+        assert_eq!(thumbnail_title_fraction(true, true), 0.24);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-# Lettore musicale CP 2.1.5
+# Lettore musicale CP 2.1.6
 
 🇬🇧 [English version](README.en.md)
 
@@ -17,6 +17,12 @@ Lettore musicale moderno e senza fronzoli per Windows. Un disco gira mentre la m
 <a href="https://paypal.me/PeppeCP"><img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal&style=for-the-badge" alt="Donate via PayPal" width="220"></a>
 
 Repository: https://github.com/gsepp86/LettoreMusicaleCP
+
+## Novità della versione 2.1.6
+
+- **Mini anteprima senza brano corretta**: quando nessuna traccia è in esecuzione, il nome del programma nella mini anteprima della barra delle applicazioni è più piccolo e si vede per intero, senza più tagli
+- **Pulsanti con linea sottile sul tema chiaro**: controlli, pulsanti playlist e icone in alto si distinguono bene dallo sfondo chiaro
+- **Bordo del disco più evidente in entrambi i temi**: anello esterno chiaro con leggero alone sul tema scuro e contorno scuro definito sul tema chiaro, così il disco si stacca sempre dallo sfondo, con o senza copertina, in finestra e a schermo intero
 
 ## Novità della versione 2.1.5
 
@@ -108,7 +114,7 @@ Non serve installare codec o programmi aggiuntivi. Se `ffmpeg.exe` è presente a
 
 ## Installazione
 
-Scarica `LettoreMusicaleCP_Setup_2.1.5.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.1.5.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
+Scarica `LettoreMusicaleCP_Setup_2.1.6.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.1.6.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
 
 ### Impostarlo come programma predefinito su Windows 11
 
