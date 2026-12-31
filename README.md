@@ -1,10 +1,12 @@
-# Lettore musicale CP 2.1.3
+# Lettore musicale CP 2.1.4
 
 🇬🇧 [English version](README.en.md)
 
 ## Anteprima
 
 ![Interfaccia del Lettore musicale CP](docs/screenshots/interfaccia.png)
+
+![Schermo intero con effetti](docs/screenshots/schermo-intero.png)
 
 Lettore musicale moderno e senza fronzoli per Windows. Un disco gira mentre la musica suona: la copertina dell'album occupa quasi tutto il disco, con il cerchietto centrale come nei dischi di una volta, e la playlist resta a portata di mano sulla destra.
 
@@ -15,6 +17,14 @@ Lettore musicale moderno e senza fronzoli per Windows. Un disco gira mentre la m
 <a href="https://paypal.me/PeppeCP"><img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal&style=for-the-badge" alt="Donate via PayPal" width="220"></a>
 
 Repository: https://github.com/gsepp86/LettoreMusicaleCP
+
+## Novità della versione 2.1.4
+
+- **Copertina più morbida**: il bordo della copertina sul disco è ora ben smussato e continuo, senza l'effetto tratteggiato che si vedeva sul contorno e sui riflessi, sia in finestra sia a schermo intero
+- **Cerchio centrale sempre uguale**: il cerchio al centro del disco ha la stessa misura con la copertina e senza, come il centro dei dischi di una volta
+- **Tasto Stop**: nuovo pulsante quadrato accanto a Play, in finestra e a schermo intero: ferma la canzone e la rimette all'inizio, pronta a ripartire da zero con Play
+- **Dissolvenza incrociata** (facoltativa, in **Impostazioni**, spenta di default): a fine brano il successivo parte in sovrapposizione mentre il corrente sfuma, con durata a scelta da 1 a 10 secondi; funziona anche con Successiva/Precedente e con Ripeti, mentre Stop e Pausa fermano tutto pulito
+- **Nuovi screenshot** qui sopra, con la copertina smussata, il tasto Stop e lo schermo intero
 
 ## Novità della versione 2.1.3
 
@@ -94,7 +104,7 @@ Non serve installare codec o programmi aggiuntivi. Se `ffmpeg.exe` è presente a
 
 ## Installazione
 
-Scarica `LettoreMusicaleCP_Setup_2.1.3.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.1.3.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
+Scarica `LettoreMusicaleCP_Setup_2.1.4.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.1.4.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
 
 ### Impostarlo come programma predefinito su Windows 11
 

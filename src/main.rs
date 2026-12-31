@@ -1,4 +1,4 @@
-// Lettore Musicale CP 2.1.3: disco in vinile, playlist, tag e copertine.
+// Lettore Musicale CP 2.1.4: disco in vinile, playlist, tag e copertine.
 // Formati: MP3, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, AIFF, CAF, MP2,
 // MKA/WebM/MP4 (audio) diretti; WMA tramite Media Foundation di Windows.
 // ffmpeg resta solo un ripiego facoltativo, mai obbligatorio.
@@ -54,7 +54,7 @@ const ACCENT: Color32 = Color32::from_rgb(58, 140, 235);
 const ACCENT_DEEP: Color32 = Color32::from_rgb(38, 106, 189);
 const PAYPAL: Color32 = Color32::from_rgb(0, 112, 186);
 const ERROR: Color32 = Color32::from_rgb(214, 82, 82);
-const VERSION: &str = "2.1.3";
+const VERSION: &str = "2.1.4";
 // Misure finestra: interfaccia leggermente più compatta della 2.1.2
 // (620x560). L'altezza si adatta al numero di brani, ma non supera mai
 // il massimo attuale di 560: oltre, la playlist scorre al suo interno.
@@ -114,9 +114,13 @@ struct Tr {
     prev: &'static str,
     play: &'static str,
     pause: &'static str,
+    stop: &'static str,
     next: &'static str,
     volume: &'static str,
     repeat: &'static str,
+    crossfade: &'static str,
+    crossfade_hint: &'static str,
+    crossfade_duration: &'static str,
     show_solo: &'static str,
     show_playlist: &'static str,
     fullscreen: &'static str,
@@ -181,9 +185,13 @@ const TR_IT: Tr = Tr {
     prev: "Brano precedente",
     play: "Riproduci",
     pause: "Pausa",
+    stop: "Ferma e torna all'inizio",
     next: "Brano successivo",
     volume: "Volume",
     repeat: "Ripeti playlist",
+    crossfade: "Dissolvenza incrociata",
+    crossfade_hint: "A fine brano il successivo parte in sovrapposizione mentre il corrente sfuma.",
+    crossfade_duration: "Durata",
     show_solo: "Mostra solo brano",
     show_playlist: "Mostra playlist",
     fullscreen: "Schermo intero con effetti",
@@ -251,9 +259,13 @@ const TR_EN: Tr = Tr {
     prev: "Previous track",
     play: "Play",
     pause: "Pause",
+    stop: "Stop and back to the start",
     next: "Next track",
     volume: "Volume",
     repeat: "Repeat playlist",
+    crossfade: "Crossfade",
+    crossfade_hint: "Near the end of a track the next one starts overlapping while the current one fades out.",
+    crossfade_duration: "Duration",
     show_solo: "Show track only",
     show_playlist: "Show playlist",
     fullscreen: "Full screen with effects",
@@ -320,6 +332,11 @@ struct Settings {
     show_list: bool,
     volume: f32,
     repeat: bool,
+    /// Dissolvenza incrociata tra un brano e il successivo (spenta di
+    /// default: il comportamento resta quello di sempre finché Jos non
+    /// la attiva in Impostazioni).
+    crossfade: bool,
+    crossfade_secs: f32,
 }
 
 impl Default for Settings {
@@ -330,6 +347,8 @@ impl Default for Settings {
             show_list: true,
             volume: 0.9,
             repeat: true,
+            crossfade: false,
+            crossfade_secs: 3.0,
         }
     }
 }
@@ -366,6 +385,13 @@ impl Settings {
                 ("playlist", "si") => s.show_list = true,
                 ("ripeti", "no") => s.repeat = false,
                 ("ripeti", "si") => s.repeat = true,
+                ("dissolvenza", "no") => s.crossfade = false,
+                ("dissolvenza", "si") => s.crossfade = true,
+                ("dissolvenza_secondi", v) => {
+                    if let Ok(v) = v.parse::<f32>() {
+                        s.crossfade_secs = v.clamp(1.0, 10.0);
+                    }
+                }
                 ("volume", v) => {
                     if let Ok(v) = v.parse::<f32>() {
                         s.volume = v.clamp(0.0, 1.0);
@@ -385,7 +411,7 @@ impl Settings {
             let _ = std::fs::create_dir_all(dir);
         }
         let text = format!(
-            "tema={}\nlingua={}\nplaylist={}\nripeti={}\nvolume={:.2}\n",
+            "tema={}\nlingua={}\nplaylist={}\nripeti={}\nvolume={:.2}\ndissolvenza={}\ndissolvenza_secondi={:.0}\n",
             if self.dark { "scuro" } else { "chiaro" },
             match self.lang {
                 Lang::It => "it",
@@ -394,6 +420,8 @@ impl Settings {
             if self.show_list { "si" } else { "no" },
             if self.repeat { "si" } else { "no" },
             self.volume,
+            if self.crossfade { "si" } else { "no" },
+            self.crossfade_secs,
         );
         let _ = std::fs::write(path, text);
     }
@@ -1153,9 +1181,38 @@ struct Player {
     _stream: OutputStream,
     handle: OutputStreamHandle,
     sink: Option<Sink>,
+    /// Secondo canale temporaneo solo durante la dissolvenza incrociata:
+    /// il brano in uscita sfuma qui mentre il nuovo sale nel canale
+    /// principale. Fuori dalla transizione è sempre vuoto.
+    fade_out: Option<Sink>,
+    fade_total: Duration,
+    fade_elapsed: Duration,
+    fade_in_pending: bool,
     duration: Option<Duration>,
     played: Duration,
     volume: f32,
+}
+
+/// Fattori di volume complementari della dissolvenza (potenza costante):
+/// il brano in entrata sale con il seno, quello in uscita scende con il
+/// coseno, così il volume complessivo non fa salti.
+fn fade_factors(t: f32) -> (f32, f32) {
+    let a = t.clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2;
+    (a.sin(), a.cos())
+}
+
+/// Durata effettiva della dissolvenza automatica: mai più di metà brano,
+/// così anche i brani corti si sovrappongono senza partire già sfumati.
+fn effective_crossfade(setting_secs: f32, track_duration: Duration) -> Option<Duration> {
+    if track_duration.is_zero() {
+        return None;
+    }
+    let secs = setting_secs.clamp(1.0, 10.0).min(track_duration.as_secs_f32() * 0.5);
+    if secs < 0.2 {
+        None
+    } else {
+        Some(Duration::from_secs_f32(secs))
+    }
 }
 
 impl Player {
@@ -1166,6 +1223,10 @@ impl Player {
             _stream: stream,
             handle,
             sink: None,
+            fade_out: None,
+            fade_total: Duration::ZERO,
+            fade_elapsed: Duration::ZERO,
+            fade_in_pending: false,
             duration: None,
             played: Duration::ZERO,
             volume,
@@ -1176,14 +1237,86 @@ impl Player {
         if let Some(sink) = self.sink.take() {
             sink.stop();
         }
+        if let Some(sink) = self.fade_out.take() {
+            sink.stop();
+        }
+        self.fade_elapsed = Duration::ZERO;
         self.duration = None;
+        self.played = Duration::ZERO;
+    }
+
+    fn is_fading(&self) -> bool {
+        self.fade_out.is_some()
+    }
+
+    /// Chiude subito la dissolvenza: canale in uscita fermato e volume
+    /// pieno sul brano corrente. Usata da seek, cambio brano manuale
+    /// durante la transizione e caricamenti normali.
+    fn finish_fade(&mut self) {
+        if let Some(sink) = self.fade_out.take() {
+            sink.stop();
+        }
+        self.fade_elapsed = self.fade_total;
+        if let Some(sink) = &self.sink {
+            sink.set_volume(self.volume);
+        }
+    }
+
+    /// Avanza la dissolvenza di `dt` (chiamata solo mentre suona, così
+    /// in pausa la transizione resta congelata insieme ai due brani).
+    fn update_fade(&mut self, dt: Duration) {
+        if self.fade_out.is_none() {
+            return;
+        }
+        self.fade_elapsed += dt;
+        let t = if self.fade_total.is_zero() {
+            1.0
+        } else {
+            self.fade_elapsed.as_secs_f32() / self.fade_total.as_secs_f32()
+        };
+        if t >= 1.0 {
+            self.finish_fade();
+            return;
+        }
+        let (fin, fout) = fade_factors(t);
+        if let Some(sink) = &self.sink {
+            sink.set_volume(self.volume * fin);
+        }
+        if let Some(sink) = &self.fade_out {
+            sink.set_volume(self.volume * fout);
+        }
+    }
+
+    /// Tasto Stop: ferma la riproduzione e rimette la posizione a zero,
+    /// tenendo la durata del brano (la barra mostra 00:00 / durata).
+    /// Il brano resta selezionato: con Play riparte dall'inizio.
+    fn stop_to_start(&mut self) {
+        // Stop durante la dissolvenza: si fermano entrambi i canali.
+        if let Some(sink) = self.sink.take() {
+            sink.stop();
+        }
+        if let Some(sink) = self.fade_out.take() {
+            sink.stop();
+        }
+        self.fade_elapsed = Duration::ZERO;
         self.played = Duration::ZERO;
     }
 
     fn set_volume(&mut self, volume: f32) {
         self.volume = volume;
+        // Durante la dissolvenza il volume dell'utente scala entrambi i
+        // canali secondo i fattori correnti, senza rompere la transizione.
+        let t = if self.fade_out.is_some() && !self.fade_total.is_zero() {
+            self.fade_elapsed.as_secs_f32() / self.fade_total.as_secs_f32()
+        } else {
+            1.0
+        };
+        let (fin, fout) = fade_factors(t);
         if let Some(sink) = &self.sink {
-            sink.set_volume(volume);
+            sink.set_volume(volume * fin);
+        }
+        if let Some(sink) = &self.fade_out {
+            sink.set_volume(volume * fout);
         }
     }
 
@@ -1194,7 +1327,8 @@ impl Player {
     {
         let was_paused = self.sink.as_ref().map_or(false, |s| s.is_paused());
         if let Ok(sink) = Sink::try_new(&self.handle) {
-            sink.set_volume(self.volume);
+            // In dissolvenza il nuovo brano parte da volume zero e sale.
+            sink.set_volume(if self.fade_in_pending { 0.0 } else { self.volume });
             sink.append(source);
             if was_paused && !start.is_zero() {
                 sink.pause();
@@ -1207,6 +1341,9 @@ impl Player {
 
     /// Avvia (o riavvia da `start`) il brano con il decoder giusto per il formato.
     fn load_at_track(&mut self, track: &Track, start: Duration) -> Result<(), PlayerError> {
+        if !self.fade_in_pending {
+            self.finish_fade();
+        }
         if !track.path.exists() {
             return Err(PlayerError::MissingFile);
         }
@@ -1261,8 +1398,37 @@ impl Player {
         self.load_at_track(track, Duration::ZERO)
     }
 
+    /// Dissolvenza incrociata vera: il brano corrente passa sul canale
+    /// temporaneo e sfuma, il nuovo parte subito sul canale principale
+    /// salendo da zero. Se il nuovo brano non si carica, il corrente
+    /// resta dov'era e continua a suonare (nessun salto, nessun silenzio).
+    fn crossfade_to(&mut self, track: &Track, fade: Duration) -> Result<(), PlayerError> {
+        self.finish_fade();
+        let old = self.sink.take();
+        self.fade_in_pending = true;
+        let result = self.load_at_track(track, Duration::ZERO);
+        self.fade_in_pending = false;
+        match result {
+            Ok(()) => {
+                self.fade_out = old;
+                self.fade_total = fade;
+                self.fade_elapsed = Duration::ZERO;
+                if let Some(sink) = &self.sink {
+                    sink.set_volume(0.0);
+                }
+                Ok(())
+            }
+            Err(e) => {
+                self.sink = old;
+                Err(e)
+            }
+        }
+    }
+
     /// Ricerca diretta nel decoder corrente. Ritorna false se non supportata.
     fn try_seek(&mut self, target: Duration) -> bool {
+        // Cercare un punto durante la dissolvenza la chiude pulita.
+        self.finish_fade();
         match self.sink.as_mut() {
             Some(sink) => {
                 if sink.try_seek(target).is_ok() {
@@ -1277,11 +1443,18 @@ impl Player {
     }
 
     fn toggle(&mut self) {
+        // Pausa/ripresa agiscono su entrambi i canali della dissolvenza.
         if let Some(sink) = &self.sink {
             if sink.is_paused() {
                 sink.play();
+                if let Some(out) = &self.fade_out {
+                    out.play();
+                }
             } else {
                 sink.pause();
+                if let Some(out) = &self.fade_out {
+                    out.pause();
+                }
             }
         }
     }
@@ -1890,6 +2063,7 @@ fn apply_style(ctx: &egui::Context, dark: bool) {
 #[derive(Clone, Copy)]
 enum Icon {
     Prev,
+    Stop,
     Next,
     Solo,
     Playlist,
@@ -1943,6 +2117,10 @@ fn icon_button(
                 fg,
                 Stroke::NONE,
             ));
+        }
+        Icon::Stop => {
+            // Quadrato pieno: fermo, riconoscibile a colpo d'occhio.
+            p.rect_filled(Rect::from_min_max(v(-7.5, -7.5), v(7.5, 7.5)), 2.0, fg);
         }
         Icon::Next => {
             p.rect_filled(Rect::from_min_max(v(7.0, -8.0), v(9.0, 8.0)), 1.0, fg);
@@ -2164,6 +2342,12 @@ struct App {
     fx_time: f32,
     /// Colori ricavati dalla copertina, per gli effetti a schermo intero.
     cover_palette: Vec<Color32>,
+    /// Vero dopo il tasto Stop: brano fermo all'inizio, Play lo fa
+    /// ripartire da zero invece di riprendere una pausa.
+    stopped: bool,
+    /// Brano per cui la dissolvenza automatica è già fallita una volta:
+    /// non riprovare a ogni fotogramma, si passa puliti a fine brano.
+    crossfade_failed_for: Option<usize>,
 }
 
 impl App {
@@ -2210,6 +2394,8 @@ impl App {
             fullscreen: false,
             fx_time: 0.0,
             cover_palette: Vec::new(),
+            stopped: false,
+            crossfade_failed_for: None,
         };
         app.open_from_args();
         app
@@ -2457,6 +2643,7 @@ impl App {
     }
 
     fn clear_playlist(&mut self) {
+        self.stopped = false;
         self.tracks.clear();
         self.current = None;
         self.cover_for = None;
@@ -2473,6 +2660,8 @@ impl App {
         // Il brano selezionato resta selezionato anche se la riproduzione
         // fallisce: prima il titolo restava "Nessun brano" (difetto noto).
         self.current = Some(index);
+        self.stopped = false;
+        self.crossfade_failed_for = None;
         self.cover_for = None;
         let result = match self.player.as_mut() {
             Some(player) => player.load(&self.tracks[index]),
@@ -2488,10 +2677,41 @@ impl App {
         }
     }
 
+    /// Tasto Stop: ferma il brano corrente e lo rimette all'inizio,
+    /// senza cambiare playlist, selezione o volume. Funziona anche se
+    /// il brano era in pausa a metà; senza brano caricato non fa nulla.
+    fn stop_current(&mut self) {
+        if self.current.is_none() {
+            return;
+        }
+        if let Some(player) = self.player.as_mut() {
+            player.stop_to_start();
+        }
+        self.seek_drag = None;
+        self.stopped = true;
+    }
+
+    /// Play/Pausa: dopo uno Stop, Play fa ripartire lo stesso brano
+    /// dall'inizio; altrimenti alterna pausa e ripresa.
+    fn play_pause(&mut self) {
+        if self.stopped {
+            if let Some(idx) = self.current {
+                self.play_index(idx);
+            }
+        } else if self.current.is_some() {
+            if let Some(player) = self.player.as_mut() {
+                player.toggle();
+            }
+        } else if !self.tracks.is_empty() {
+            self.play_index(0);
+        }
+    }
+
     fn seek(&mut self, target: Duration) {
         let Some(idx) = self.current else {
             return;
         };
+        self.stopped = false;
         let seeked = self
             .player
             .as_mut()
@@ -2522,12 +2742,54 @@ impl App {
         }
     }
 
+    /// Passaggio con dissolvenza incrociata verso `index`: titolo,
+    /// copertina e posizione passano subito al nuovo brano mentre il
+    /// precedente sfuma sul canale temporaneo. Ritorna false se il
+    /// caricamento fallisce (il brano corrente continua a suonare).
+    fn crossfade_to_index(&mut self, index: usize, fade: Duration) -> bool {
+        if index >= self.tracks.len() {
+            return false;
+        }
+        let result = match self.player.as_mut() {
+            Some(player) => player.crossfade_to(&self.tracks[index], fade),
+            None => return false,
+        };
+        match result {
+            Ok(()) => {
+                self.current = Some(index);
+                self.stopped = false;
+                self.crossfade_failed_for = None;
+                self.cover_for = None;
+                self.message = None;
+                true
+            }
+            Err(e) => {
+                let path = self.tracks[index].path.clone();
+                let text = self.error_text(e, Some(&path));
+                self.set_message(text, true);
+                false
+            }
+        }
+    }
+
+    fn can_crossfade(&self) -> bool {
+        self.settings.crossfade
+            && !self.stopped
+            && self.current.is_some()
+            && self.player.as_ref().map_or(false, |p| p.is_playing())
+    }
+
     fn next(&mut self) {
         if self.tracks.is_empty() {
             return;
         }
         let idx = self.current.map_or(0, |i| (i + 1) % self.tracks.len());
-        self.play_index(idx);
+        if self.can_crossfade() {
+            let fade = Duration::from_secs_f32(self.settings.crossfade_secs.clamp(1.0, 10.0));
+            self.crossfade_to_index(idx, fade);
+        } else {
+            self.play_index(idx);
+        }
     }
 
     fn prev(&mut self) {
@@ -2538,7 +2800,49 @@ impl App {
             Some(i) if i > 0 => i - 1,
             _ => self.tracks.len() - 1,
         };
-        self.play_index(idx);
+        if self.can_crossfade() {
+            let fade = Duration::from_secs_f32(self.settings.crossfade_secs.clamp(1.0, 10.0));
+            self.crossfade_to_index(idx, fade);
+        } else {
+            self.play_index(idx);
+        }
+    }
+
+    /// Dissolvenza automatica a fine brano: quando manca quanto la
+    /// durata scelta, il successivo (o il primo, con Ripeti) parte in
+    /// sovrapposizione. Ultimo brano senza Ripeti: finisce pulito.
+    fn maybe_start_crossfade(&mut self) {
+        if !self.can_crossfade() || self.player.as_ref().map_or(true, |p| p.is_fading()) {
+            return;
+        }
+        let Some(idx) = self.current else { return };
+        if self.crossfade_failed_for == Some(idx) {
+            return;
+        }
+        let Some((played, Some(total))) = self
+            .player
+            .as_ref()
+            .map(|p| (p.played, p.duration))
+        else {
+            return;
+        };
+        let Some(fade) = effective_crossfade(self.settings.crossfade_secs, total) else {
+            return;
+        };
+        let remaining = total.saturating_sub(played);
+        if remaining.is_zero() || remaining > fade {
+            return;
+        }
+        let target = if idx + 1 < self.tracks.len() {
+            idx + 1
+        } else if self.settings.repeat && !self.tracks.is_empty() {
+            0
+        } else {
+            return;
+        };
+        if !self.crossfade_to_index(target, fade) {
+            self.crossfade_failed_for = Some(idx);
+        }
     }
 
     fn track_title(&self, index: usize) -> String {
@@ -2591,35 +2895,94 @@ fn fmt_time(d: Duration) -> String {
 
 fn load_cover(ctx: &egui::Context, bytes: &[u8]) -> Option<egui::TextureHandle> {
     let img = image::load_from_memory(bytes).ok()?;
-    let img = img
+    let mut img = img
         .resize_to_fill(512, 512, image::imageops::FilterType::Triangle)
         .to_rgba8();
+    // Maschera circolare con bordo sfumato direttamente nella texture:
+    // l'alfa scende dolcemente negli ultimi pixel del cerchio, così il
+    // contorno della copertina è continuo e antialiasato a ogni misura
+    // e mentre gira, senza l'effetto tratteggiato di una mesh poligonale
+    // con bordo duro.
+    let half = 256.0f32;
+    for (x, y, px) in img.enumerate_pixels_mut() {
+        let dx = x as f32 + 0.5 - half;
+        let dy = y as f32 + 0.5 - half;
+        let d = (dx * dx + dy * dy).sqrt() / half;
+        // Sfumatura su circa 4 pixel della texture (1-2 pixel a video).
+        let t = ((1.0 - d) / 0.016).clamp(0.0, 1.0);
+        let smooth = t * t * (3.0 - 2.0 * t);
+        px[3] = (px[3] as f32 * smooth) as u8;
+    }
     let size = [img.width() as usize, img.height() as usize];
     let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
-    Some(ctx.load_texture("cover", color, egui::TextureOptions::LINEAR))
+    // Mipmap attive: quando la copertina viene rimpicciolita e ruota,
+    // il campionamento resta morbido invece di sfrigolare sui dettagli.
+    let options = egui::TextureOptions {
+        mipmap_mode: Some(egui::TextureFilter::Linear),
+        ..egui::TextureOptions::LINEAR
+    };
+    Some(ctx.load_texture("cover", color, options))
 }
 
 fn draw_cover_disc(p: &egui::Painter, tex: egui::TextureId, c: egui::Pos2, r: f32, angle: f32) {
     use egui::epaint::Vertex;
-    const N: usize = 64;
-
+    // La copertina è già ritagliata in cerchio con bordo sfumato nella
+    // texture: basta disegnare il quadrato ruotato, il contorno morbido
+    // lo fa il filtro della texture, senza segmenti poligonali visibili.
+    let (sin, cos) = angle.sin_cos();
+    let corner = |x: f32, y: f32| c + Vec2::new(x * cos - y * sin, x * sin + y * cos) * r;
     let mut mesh = egui::Mesh::with_texture(tex);
-    mesh.vertices.push(Vertex {
-        pos: c,
-        uv: egui::pos2(0.5, 0.5),
-        color: Color32::WHITE,
-    });
-    for i in 0..=N {
-        let t = i as f32 / N as f32 * TAU;
-        let rot = t + angle;
+    for (pos, uv) in [
+        (corner(-1.0, -1.0), egui::pos2(0.0, 0.0)),
+        (corner(1.0, -1.0), egui::pos2(1.0, 0.0)),
+        (corner(1.0, 1.0), egui::pos2(1.0, 1.0)),
+        (corner(-1.0, 1.0), egui::pos2(0.0, 1.0)),
+    ] {
         mesh.vertices.push(Vertex {
-            pos: c + Vec2::new(rot.cos(), rot.sin()) * r,
-            uv: egui::pos2(0.5 + 0.5 * t.cos(), 0.5 + 0.5 * t.sin()),
+            pos,
+            uv,
             color: Color32::WHITE,
         });
     }
-    for i in 0..N as u32 {
-        mesh.indices.extend_from_slice(&[0, i + 1, i + 2]);
+    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+    let _ = p.add(egui::Shape::mesh(mesh));
+}
+
+/// Riflesso morbido sul disco: tre settori con alfa a campana (zero ai
+/// bordi, massima al centro), così la luce sfuma senza le bande dure e
+/// tratteggiate dei vecchi segmenti spessi.
+fn draw_soft_sheen(p: &egui::Painter, c: egui::Pos2, r_in: f32, r_out: f32, angle: f32, alpha: u8) {
+    use egui::epaint::Vertex;
+    const STEPS: usize = 24;
+    const HALF_WIDTH: f32 = 0.42;
+    let mut mesh = egui::Mesh::default();
+    for k in 0..3 {
+        let base = mesh.vertices.len() as u32;
+        let center = angle + k as f32 * TAU / 3.0;
+        for i in 0..=STEPS {
+            let t = i as f32 / STEPS as f32;
+            let a = center + (t - 0.5) * 2.0 * HALF_WIDTH;
+            let dir = Vec2::new(a.cos(), a.sin());
+            // Campana dolce: sin^2 vale 0 ai bordi e 1 al centro.
+            let bell = (t * std::f32::consts::PI).sin().powi(2);
+            let a_out = (alpha as f32 * bell) as u8;
+            let a_in = (alpha as f32 * bell * 0.35) as u8;
+            mesh.vertices.push(Vertex {
+                pos: c + dir * r_in,
+                uv: egui::pos2(0.0, 0.0),
+                color: Color32::from_white_alpha(a_in),
+            });
+            mesh.vertices.push(Vertex {
+                pos: c + dir * r_out,
+                uv: egui::pos2(0.0, 0.0),
+                color: Color32::from_white_alpha(a_out),
+            });
+        }
+        for i in 0..STEPS as u32 {
+            let v = base + i * 2;
+            mesh.indices
+                .extend_from_slice(&[v, v + 1, v + 2, v + 1, v + 3, v + 2]);
+        }
     }
     let _ = p.add(egui::Shape::mesh(mesh));
 }
@@ -2705,66 +3068,46 @@ fn draw_vinyl_at(
         Color32::from_gray(38)
     };
     p.circle_filled(c, r, body);
-    p.circle_stroke(c, r - 1.0, Stroke::new(1.0_f32, Color32::from_white_alpha(26)));
+
+    // Cerchio centrale: un'unica misura condivisa, identica con e senza
+    // copertina, così i due casi non possono più divergere.
+    const LABEL_R_FRAC: f32 = 0.30;
+    let label_r = r * LABEL_R_FRAC;
 
     // Con la copertina il rapporto si inverte: la copertina occupa quasi
     // tutto il disco, come la copertina di un disco moderno, e resta solo
-    // un sottile bordo di vinile con i solchi. Senza copertina resta il
-    // vinile classico con la sua etichetta centrale.
-    let label_r = match cover {
+    // un sottile bordo di vinile. Niente solchi né contorni da 1 pixel
+    // sopra la copertina: erano loro a vedersi tratteggiati. Senza
+    // copertina resta il vinile classico con i suoi solchi.
+    match cover {
         Some(tex) => {
-            for rr in [0.93, 0.97] {
-                p.circle_stroke(c, r * rr, Stroke::new(1.0_f32, Color32::from_white_alpha(18)));
-            }
-            draw_cover_disc(p, tex.id(), c, r * 0.90, angle);
-            p.circle_stroke(
-                c,
-                r * 0.90,
-                Stroke::new(1.0_f32, Color32::from_black_alpha(70)),
-            );
-            // Riflesso leggero che gira con il disco, senza coprire la copertina.
-            for k in 0..3 {
-                let a = angle + k as f32 * TAU / 3.0;
-                let dir = Vec2::new(a.cos(), a.sin());
-                p.line_segment(
-                    [c + dir * r * 0.20, c + dir * r * 0.87],
-                    Stroke::new(r * 0.08, Color32::from_white_alpha(13)),
-                );
-            }
-            // Cerchietto centrale ben visibile sopra la copertina, come il
-            // centro/etichetta dei dischi di una volta: così si capisce
-            // subito che è un disco che gira.
-            p.circle_filled(c, r * 0.16, ACCENT);
-            p.circle_stroke(
-                c,
-                r * 0.16,
-                Stroke::new(1.5_f32, Color32::from_white_alpha(90)),
-            );
-            p.circle_stroke(
-                c,
-                r * 0.115,
-                Stroke::new(1.0_f32, Color32::from_white_alpha(55)),
-            );
-            r * 0.16
+            // Raggio appena maggiorato: la sfumatura del bordo è dentro
+            // la texture, così la parte piena resta circa 0.90 r.
+            draw_cover_disc(p, tex.id(), c, r * 0.905, angle);
+            draw_soft_sheen(p, c, label_r, r * 0.88, angle, 16);
         }
         None => {
             for k in 1..=8 {
                 let rr = r * (0.36 + 0.07 * k as f32);
                 p.circle_stroke(c, rr, Stroke::new(1.0_f32, Color32::from_white_alpha(14)));
             }
-            for k in 0..3 {
-                let a = angle + k as f32 * TAU / 3.0;
-                let dir = Vec2::new(a.cos(), a.sin());
-                p.line_segment(
-                    [c + dir * r * 0.36, c + dir * r * 0.93],
-                    Stroke::new(r * 0.10, Color32::from_white_alpha(20)),
-                );
-            }
-            p.circle_filled(c, r * 0.30, ACCENT);
-            p.circle_stroke(c, r * 0.30, Stroke::new(1.0_f32, Color32::from_white_alpha(40)));
-            r * 0.30
+            draw_soft_sheen(p, c, label_r, r * 0.93, angle, 22);
         }
-    };
+    }
+
+    // Cerchio centrale ben visibile, come il centro/etichetta dei dischi
+    // di una volta: stessa misura, stessi anelli, con o senza copertina.
+    p.circle_filled(c, label_r, ACCENT);
+    p.circle_stroke(
+        c,
+        label_r,
+        Stroke::new(1.5_f32, Color32::from_white_alpha(90)),
+    );
+    p.circle_stroke(
+        c,
+        label_r * 0.72,
+        Stroke::new(1.0_f32, Color32::from_white_alpha(55)),
+    );
 
     // Puntino sull'etichetta: gira col disco e rende visibile la rotazione.
     let dot = c + Vec2::new(angle.cos(), angle.sin()) * label_r * 0.62;
@@ -3163,19 +3506,23 @@ impl App {
                         let has_tracks = !self.tracks.is_empty();
                         ui.horizontal(|ui| {
                             let w = ui.available_width();
-                            ui.add_space(((w - 330.0) / 2.0).max(0.0));
+                            ui.add_space(((w - 382.0) / 2.0).max(0.0));
                             if icon_button(ui, Icon::Prev, t.prev, false, has_tracks, 44.0) {
                                 self.prev();
                             }
                             let tip = if playing { t.pause } else { t.play };
                             if play_button_sized(ui, playing, has_tracks, tip, 62.0) {
-                                if self.current.is_some() {
-                                    if let Some(pl) = self.player.as_mut() {
-                                        pl.toggle();
-                                    }
-                                } else if has_tracks {
-                                    self.play_index(0);
-                                }
+                                self.play_pause();
+                            }
+                            if icon_button(
+                                ui,
+                                Icon::Stop,
+                                t.stop,
+                                false,
+                                self.current.is_some(),
+                                44.0,
+                            ) {
+                                self.stop_current();
                             }
                             if icon_button(ui, Icon::Next, t.next, false, has_tracks, 44.0) {
                                 self.next();
@@ -3301,7 +3648,9 @@ impl eframe::App for App {
             self.fx_time += dt;
             if let Some(p) = self.player.as_mut() {
                 p.played += Duration::from_secs_f32(dt);
+                p.update_fade(Duration::from_secs_f32(dt));
             }
+            self.maybe_start_crossfade();
             if self.fullscreen {
                 // Effetti leggeri: circa 30 aggiornamenti al secondo
                 // bastano e non impegnano GPU/CPU.
@@ -3325,9 +3674,7 @@ impl eframe::App for App {
         }
 
         if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
-            if let Some(p) = self.player.as_mut() {
-                p.toggle();
-            }
+            self.play_pause();
         }
 
         // Esito del controllo aggiornamenti.
@@ -3636,12 +3983,12 @@ impl eframe::App for App {
                     ui.label(RichText::new(total_str).size(12.0).color(muted(dark)));
                 });
 
-                // Comandi: precedente, play/pausa, successivo, ripeti, volume.
+                // Comandi: precedente, play/pausa, stop, successivo, ripeti.
                 ui.add_space(4.0);
                 let has_tracks = !self.tracks.is_empty();
                 ui.horizontal(|ui| {
                     let w = ui.available_width();
-                    ui.add_space(((w - 210.0) / 2.0).max(0.0));
+                    ui.add_space(((w - 254.0) / 2.0).max(0.0));
                     if icon_button(ui, Icon::Prev, self.tr().prev, false, has_tracks, 36.0) {
                         self.prev();
                     }
@@ -3652,13 +3999,17 @@ impl eframe::App for App {
                         self.tr().play
                     };
                     if play_button(ui, is_playing, has_tracks, tip) {
-                        if self.current.is_some() {
-                            if let Some(p) = self.player.as_mut() {
-                                p.toggle();
-                            }
-                        } else if has_tracks {
-                            self.play_index(0);
-                        }
+                        self.play_pause();
+                    }
+                    if icon_button(
+                        ui,
+                        Icon::Stop,
+                        self.tr().stop,
+                        false,
+                        self.current.is_some(),
+                        36.0,
+                    ) {
+                        self.stop_current();
                     }
                     if icon_button(ui, Icon::Next, self.tr().next, false, has_tracks, 36.0) {
                         self.next();
@@ -3713,7 +4064,7 @@ impl eframe::App for App {
         if self.show_settings {
             let t = self.tr();
             let mut changed = false;
-            let open = modal(ctx, "impostazioni", t.settings, 310.0, dark, |ui| {
+            let open = modal(ctx, "impostazioni", t.settings, 330.0, dark, |ui| {
                     ui.add_space(2.0);
                     ui.label(RichText::new(t.appearance).size(15.0).strong());
                     ui.add_space(4.0);
@@ -3734,6 +4085,36 @@ impl eframe::App for App {
                     );
                     ui.add_space(6.0);
                     ui.label(RichText::new(t.language_hint).small().weak());
+                    ui.add_space(12.0);
+                    ui.separator();
+                    ui.add_space(10.0);
+                    if ui
+                        .checkbox(
+                            &mut self.settings.crossfade,
+                            RichText::new(t.crossfade).size(15.0).strong(),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(t.crossfade_hint).small().weak());
+                    ui.add_space(6.0);
+                    ui.add_enabled_ui(self.settings.crossfade, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(t.crossfade_duration).size(14.0));
+                            let slider = egui::Slider::new(
+                                &mut self.settings.crossfade_secs,
+                                1.0..=10.0,
+                            )
+                            .step_by(1.0)
+                            .fixed_decimals(0)
+                            .suffix(" s");
+                            if ui.add(slider).changed() {
+                                changed = true;
+                            }
+                        });
+                    });
                     ui.add_space(4.0);
             });
             self.show_settings = open;
@@ -4076,4 +4457,26 @@ mod tests {
         assert_eq!(unsupported, 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn crossfade_factors_and_effective_duration() {
+        // Inizio: nuovo muto, vecchio pieno. Fine: il contrario.
+        let (fin, fout) = fade_factors(0.0);
+        assert!(fin.abs() < 0.001 && (fout - 1.0).abs() < 0.001);
+        let (fin, fout) = fade_factors(1.0);
+        assert!((fin - 1.0).abs() < 0.001 && fout.abs() < 0.001);
+        // Metà: potenza complessiva costante, niente salto di volume.
+        let (fin, fout) = fade_factors(0.5);
+        assert!((fin * fin + fout * fout - 1.0).abs() < 0.001);
+        // Durata: quella scelta, ma mai più di metà brano.
+        assert_eq!(
+            effective_crossfade(3.0, Duration::from_secs(214)),
+            Some(Duration::from_secs(3))
+        );
+        assert_eq!(
+            effective_crossfade(5.0, Duration::from_secs(4)),
+            Some(Duration::from_secs(2))
+        );
+        assert_eq!(effective_crossfade(3.0, Duration::ZERO), None);
+    }
+
 }
