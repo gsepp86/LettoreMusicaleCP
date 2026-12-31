@@ -6,6 +6,10 @@
 
 ![Tema Moderno 2, disco a sinistra e tendina tracce da sotto](docs/screenshots/moderno2-tendina.svg)
 
+![Stile disco Copertina centrale come CarPlayer: vinile con solchi e copertina nel cerchio centrale](docs/screenshots/moderno2-copertina-centrale.svg)
+
+![Copertina centrale senza copertina: nota musicale nel cerchio centrale](docs/screenshots/moderno2-nota-senza-copertina.svg)
+
 ![Tema Moderno 1, disco sopra e tendina playlist a destra](docs/screenshots/moderno1-tendina.svg)
 
 ![Impostazioni: scelta tra Semplice, Moderno 1 e Moderno 2](docs/screenshots/impostazioni-interfacce.svg)
@@ -29,6 +33,8 @@ Lettore musicale multipiattaforma per Windows, Linux e Mac, moderno e senza fron
 Repository: https://github.com/gsepp86/LettoreMusicaleCP
 
 ## Novità della versione 2.2.1
+
+- **Stile disco a scelta** in **Impostazioni → Stile disco**, salvato: **Copertina grande** (quella di sempre, predefinita) oppure **Copertina centrale** come CarPlayer Android/autoradio, con vinile nero e solchi visibili attorno, copertina dentro il cerchio centrale che ruota col disco e **nota musicale** nel cerchio quando la copertina manca. Vale in Semplice, Moderno 1, Moderno 2, schermo intero e salvaschermo, e si cambia subito anche a musica in corso
 
 - **Ora anche per Linux e Mac**: stessa versione e stesse interfacce **Semplice**, **Moderno 1 · disco sopra** e **Moderno 2 · disco a sinistra** su Windows, Linux e Mac. Per Linux c'è un archivio portatile x86_64 (`.tar.gz`) con eseguibile, icona, file `.desktop` e istruzioni; per Mac un'app universale (Apple Silicon e Intel) in `.zip`, per macOS 11 o successivo
 - **Limiti onesti fuori da Windows**: WMA su Linux/Mac richiede `ffmpeg` installato (su Windows lo legge il sistema); voce tasto destro di Esplora file, anteprima/avanzamento nella barra delle applicazioni e icone file/collegamenti abbinate restano funzioni solo Windows. Su Linux/Mac apri i brani dal programma, trascinandoli sulla finestra o passandoli da riga di comando

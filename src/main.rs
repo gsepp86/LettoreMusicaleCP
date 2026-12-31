@@ -223,6 +223,10 @@ struct Tr {
     theme_modern1: &'static str,
     theme_modern2: &'static str,
     interface_hint: &'static str,
+    disc_style: &'static str,
+    disc_cover_large: &'static str,
+    disc_cover_central: &'static str,
+    disc_style_hint: &'static str,
     theme_dark: &'static str,
     theme_light: &'static str,
     language: &'static str,
@@ -313,6 +317,10 @@ const TR_IT: Tr = Tr {
     theme_modern1: "Moderno 1 · disco sopra",
     theme_modern2: "Moderno 2 · disco a sinistra",
     interface_hint: "I Temi Moderni sono in stile CarPlayer: disco grande, copertine in basso e tendina playlist (a destra nel Moderno 1, da sotto nel Moderno 2). Si applicano subito, anche a musica in corso.",
+    disc_style: "Stile disco",
+    disc_cover_large: "Copertina grande",
+    disc_cover_central: "Copertina centrale",
+    disc_style_hint: "Copertina centrale come CarPlayer: vinile con solchi attorno, copertina nel cerchio centrale e nota musicale se la copertina manca.",
     theme_dark: "Scuro",
     theme_light: "Chiaro",
     language: "Lingua",
@@ -406,6 +414,10 @@ const TR_EN: Tr = Tr {
     theme_modern1: "Modern 1 · disc on top",
     theme_modern2: "Modern 2 · disc on the left",
     interface_hint: "The Modern themes are CarPlayer-style: big disc, cover strip at the bottom and a playlist drawer (on the right in Modern 1, from below in Modern 2). They apply right away, even while music is playing.",
+    disc_style: "Disc style",
+    disc_cover_large: "Large cover",
+    disc_cover_central: "Central cover",
+    disc_style_hint: "Central cover like CarPlayer: grooved vinyl around it, cover art in the centre circle and a musical note when cover art is missing.",
     theme_dark: "Dark",
     theme_light: "Light",
     language: "Language",
@@ -474,6 +486,15 @@ impl Interface {
     }
 }
 
+/// Stile del disco. Copertina grande è quello di sempre (default);
+/// Copertina centrale è come CarPlayer Android/autoradio: vinile con
+/// solchi, copertina nel cerchio centrale, nota se la copertina manca.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DiscStyle {
+    LargeCover,
+    CentralCover,
+}
+
 /// Misura finestra e minimo per i Temi Moderni, tendina compresa:
 /// Moderno 1 la tendina a destra allarga, Moderno 2 quella sotto
 /// allunga in altezza.
@@ -530,6 +551,7 @@ struct Settings {
     /// Tema colore (indice in ACCENTS, 0 = Azzurro CP).
     accent: usize,
     interface: Interface,
+    disc_style: DiscStyle,
     /// Tendina playlist dei Temi Moderni aperta o chiusa.
     drawer_open: bool,
     /// Riproduzione casuale (pulsante nel Tema Moderno, spenta di
@@ -553,6 +575,7 @@ impl Default for Settings {
             scratch: false,
             accent: 0,
             interface: Interface::Simple,
+            disc_style: DiscStyle::LargeCover,
             drawer_open: false,
             shuffle: false,
         }
@@ -617,6 +640,8 @@ impl Settings {
                     s.interface = Interface::Modern2
                 }
                 ("interfaccia", "semplice") => s.interface = Interface::Simple,
+                ("stile_disco", "centrale") => s.disc_style = DiscStyle::CentralCover,
+                ("stile_disco", "grande") => s.disc_style = DiscStyle::LargeCover,
                 ("tendina", "si") => s.drawer_open = true,
                 ("tendina", "no") => s.drawer_open = false,
                 ("casuale", "si") => s.shuffle = true,
@@ -645,7 +670,7 @@ impl Settings {
             let _ = std::fs::create_dir_all(dir);
         }
         let text = format!(
-            "tema={}\nlingua={}\nplaylist={}\nripeti={}\nvolume={:.2}\ndissolvenza={}\ndissolvenza_secondi={:.0}\nsalvaschermo={}\nsalvaschermo_minuti={}\nsalvaschermo_stile={}\nscratch={}\ncolore={}\ninterfaccia={}\ntendina={}\ncasuale={}\n",
+            "tema={}\nlingua={}\nplaylist={}\nripeti={}\nvolume={:.2}\ndissolvenza={}\ndissolvenza_secondi={:.0}\nsalvaschermo={}\nsalvaschermo_minuti={}\nsalvaschermo_stile={}\nscratch={}\ncolore={}\ninterfaccia={}\nstile_disco={}\ntendina={}\ncasuale={}\n",
             if self.dark { "scuro" } else { "chiaro" },
             match self.lang {
                 Lang::It => "it",
@@ -665,6 +690,10 @@ impl Settings {
                 Interface::Simple => "semplice",
                 Interface::Modern1 => "moderno1",
                 Interface::Modern2 => "moderno2",
+            },
+            match self.disc_style {
+                DiscStyle::LargeCover => "grande",
+                DiscStyle::CentralCover => "centrale",
             },
             if self.drawer_open { "si" } else { "no" },
             if self.shuffle { "si" } else { "no" },
@@ -4589,10 +4618,61 @@ fn draw_vinyl(
     size: f32,
     dark: bool,
     cover: Option<&egui::TextureHandle>,
+    style: DiscStyle,
 ) -> (egui::Pos2, f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    draw_vinyl_at(ui.painter(), rect.center(), size, angle, dark, cover);
+    draw_vinyl_at(ui.painter(), rect.center(), size, angle, dark, cover, style);
     (rect.center(), size * 0.5)
+}
+
+/// Nota musicale vettoriale al centro del disco, come DiscView di
+/// CarPlayer Android: scura sul colore tema (bianca se il colore è
+/// scuro, es. Grafite), ruota col disco.
+fn draw_music_note(p: &egui::Painter, c: egui::Pos2, label_r: f32, angle: f32) {
+    let a = accent();
+    let lum = 0.2126 * a.r() as f32 + 0.7152 * a.g() as f32 + 0.0722 * a.b() as f32;
+    let color = if lum < 95.0 {
+        Color32::WHITE
+    } else {
+        Color32::from_rgb(10, 12, 16)
+    };
+    let (sin, cos) = angle.sin_cos();
+    // Coordinate locali in frazioni del raggio etichetta, ruotate col disco.
+    let pt = |x: f32, y: f32| {
+        c + Vec2::new(x * cos - y * sin, x * sin + y * cos) * label_r
+    };
+    let w = (label_r * 0.11).max(2.0);
+    // Testa della nota: ellisse inclinata.
+    let head_c = pt(-0.20, 0.34);
+    let mut head = Vec::new();
+    for i in 0..28 {
+        let t = i as f32 / 28.0 * TAU;
+        let local = Vec2::new(t.cos() * 0.30, t.sin() * 0.21);
+        let tilt = -0.35f32;
+        let (ts, tc) = tilt.sin_cos();
+        let rotated = Vec2::new(local.x * tc - local.y * ts, local.x * ts + local.y * tc);
+        head.push(pt(-0.20 + rotated.x, 0.34 + rotated.y));
+    }
+    let _ = head_c;
+    p.add(egui::Shape::convex_polygon(head, color, Stroke::NONE));
+    // Gambo verticale e bandiera curva in alto a destra.
+    p.line_segment([pt(0.07, 0.34), pt(0.07, -0.52)], Stroke::new(w, color));
+    let flag = [
+        pt(0.07, -0.52),
+        pt(0.24, -0.50),
+        pt(0.40, -0.42),
+        pt(0.48, -0.28),
+        pt(0.46, -0.12),
+        pt(0.38, 0.00),
+        pt(0.28, -0.10),
+        pt(0.18, -0.16),
+        pt(0.07, -0.18),
+    ];
+    p.add(egui::Shape::convex_polygon(
+        flag.to_vec(),
+        color,
+        Stroke::NONE,
+    ));
 }
 
 fn draw_vinyl_at(
@@ -4602,6 +4682,7 @@ fn draw_vinyl_at(
     angle: f32,
     dark: bool,
     cover: Option<&egui::TextureHandle>,
+    style: DiscStyle,
 ) {
     let r = size * 0.5;
 
@@ -4625,22 +4706,41 @@ fn draw_vinyl_at(
 
     // Cerchio centrale: un'unica misura condivisa, identica con e senza
     // copertina, così i due casi non possono più divergere.
-    const LABEL_R_FRAC: f32 = 0.30;
-    let label_r = r * LABEL_R_FRAC;
+    // Copertina grande: cerchietto centrale di sempre. Copertina
+    // centrale: etichetta grande stile Android, circa 0.58 del raggio.
+    let label_r = r
+        * match style {
+            DiscStyle::LargeCover => 0.30,
+            DiscStyle::CentralCover => 0.58,
+        };
 
     // Con la copertina il rapporto si inverte: la copertina occupa quasi
     // tutto il disco, come la copertina di un disco moderno, e resta solo
     // un sottile bordo di vinile. Niente solchi né contorni da 1 pixel
     // sopra la copertina: erano loro a vedersi tratteggiati. Senza
     // copertina resta il vinile classico con i suoi solchi.
-    match cover {
-        Some(tex) => {
+    match (style, cover) {
+        (DiscStyle::LargeCover, Some(tex)) => {
             // Raggio appena maggiorato: la sfumatura del bordo è dentro
             // la texture, così la parte piena resta circa 0.90 r.
             draw_cover_disc(p, tex.id(), c, r * 0.905, angle);
             draw_soft_sheen(p, c, label_r, r * 0.88, angle, 16);
         }
-        None => {
+        (DiscStyle::CentralCover, _) => {
+            // Vinile nero con solchi visibili attorno all'etichetta,
+            // come CarPlayer Android/autoradio.
+            let mut rr = r * 0.64;
+            while rr < r * 0.97 {
+                p.circle_stroke(
+                    c,
+                    rr,
+                    Stroke::new(1.0_f32, Color32::from_white_alpha(26)),
+                );
+                rr += (r * 0.035).max(3.0);
+            }
+            draw_soft_sheen(p, c, label_r, r * 0.93, angle, 22);
+        }
+        (DiscStyle::LargeCover, None) => {
             for k in 1..=8 {
                 let rr = r * (0.36 + 0.07 * k as f32);
                 p.circle_stroke(c, rr, Stroke::new(1.0_f32, Color32::from_white_alpha(14)));
@@ -4660,6 +4760,40 @@ fn draw_vinyl_at(
         Color32::from_rgba_unmultiplied(38, 46, 62, 165)
     };
     p.circle_stroke(c, r - 0.5, Stroke::new(1.0_f32, rim));
+
+    if style == DiscStyle::CentralCover {
+        // Etichetta grande stile Android: copertina dentro il cerchio
+        // centrale che ruota col disco; senza copertina, colore tema
+        // con nota musicale scura ben visibile al centro.
+        match cover {
+            Some(tex) => draw_cover_disc(p, tex.id(), c, label_r, angle),
+            None => {
+                p.circle_filled(c, label_r, accent());
+                draw_music_note(p, c, label_r, angle);
+            }
+        }
+        // Bordo interno ben visibile attorno all'etichetta.
+        p.circle_stroke(
+            c,
+            label_r - 0.5,
+            Stroke::new(
+                1.5_f32,
+                if dark {
+                    Color32::from_white_alpha(110)
+                } else {
+                    Color32::from_black_alpha(90)
+                },
+            ),
+        );
+        // Foro centrale piccolo, come il perno del giradischi.
+        p.circle_filled(c, r * 0.030, Color32::BLACK);
+        p.circle_stroke(
+            c,
+            r * 0.030,
+            Stroke::new(1.0_f32, Color32::from_white_alpha(80)),
+        );
+        return;
+    }
 
     // Cerchio centrale ben visibile, come il centro/etichetta dei dischi
     // di una volta: stessa misura, stessi anelli, con o senza copertina.
@@ -5439,6 +5573,7 @@ impl App {
                         self.angle,
                         true,
                         self.cover_tex.as_ref(),
+                        self.settings.disc_style,
                     );
                     self.disc_center = Some(disc_center);
                     self.disc_radius = disc_size * 0.5;
@@ -5475,6 +5610,7 @@ impl App {
                         self.angle,
                         true,
                         self.cover_tex.as_ref(),
+                        self.settings.disc_style,
                     );
                     self.disc_center = Some(disc_center);
                     self.disc_radius = disc_size * 0.5;
@@ -5711,7 +5847,7 @@ impl App {
                 }
                 self.disc_center = Some(disc_c);
                 self.disc_radius = disc * 0.5;
-                draw_vinyl_at(&p, disc_c, disc, self.angle, dark, self.cover_tex.as_ref());
+                draw_vinyl_at(&p, disc_c, disc, self.angle, dark, self.cover_tex.as_ref(), self.settings.disc_style);
                 // Scratch in corso: anello del tema intorno al disco.
                 if let Some(sc) = &self.scratch {
                     let a = accent();
@@ -6022,7 +6158,7 @@ impl App {
                 let disc = (min_dim * 0.36).clamp(150.0, 360.0);
                 let disc_c = rect.center() + drift + Vec2::new(0.0, -disc * 0.16);
                 self.disc_center = None;
-                draw_vinyl_at(&p, disc_c, disc, self.angle, true, self.cover_tex.as_ref());
+                draw_vinyl_at(&p, disc_c, disc, self.angle, true, self.cover_tex.as_ref(), self.settings.disc_style);
 
                 let title = self.title();
                 p.text(
@@ -6534,7 +6670,7 @@ impl eframe::App for App {
                     .min(ui.available_width() - 16.0)
                     .clamp(104.0, 258.0);
                 let (c, r) =
-                    draw_vinyl(ui, self.angle, size, dark, self.cover_tex.as_ref());
+                    draw_vinyl(ui, self.angle, size, dark, self.cover_tex.as_ref(), self.settings.disc_style);
                 self.disc_center = Some(c);
                 self.disc_radius = r;
                 // Scratch in corso: anello del tema intorno al disco,
@@ -6724,6 +6860,36 @@ impl eframe::App for App {
                     }
                     ui.add_space(6.0);
                     ui.label(RichText::new(t.interface_hint).small().weak());
+                    ui.add_space(10.0);
+                    ui.label(RichText::new(t.disc_style).size(15.0).strong());
+                    ui.add_space(4.0);
+                    for (value, label) in [
+                        (DiscStyle::LargeCover, t.disc_cover_large),
+                        (DiscStyle::CentralCover, t.disc_cover_central),
+                    ] {
+                        let selected = self.settings.disc_style == value;
+                        let text = RichText::new(label).size(14.0);
+                        let text = if selected {
+                            text.color(Color32::WHITE).strong()
+                        } else {
+                            text.color(ui.visuals().text_color())
+                        };
+                        let button = egui::Button::new(text)
+                            .fill(if selected {
+                                accent()
+                            } else {
+                                ui.visuals().widgets.inactive.weak_bg_fill
+                            })
+                            .rounding(Rounding::same(9.0))
+                            .min_size(Vec2::new(ui.available_width(), 30.0));
+                        if ui.add(button).clicked() && !selected {
+                            self.settings.disc_style = value;
+                            changed = true;
+                        }
+                        ui.add_space(4.0);
+                    }
+                    ui.add_space(2.0);
+                    ui.label(RichText::new(t.disc_style_hint).small().weak());
                     ui.add_space(12.0);
                     ui.separator();
                     ui.add_space(10.0);

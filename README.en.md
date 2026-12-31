@@ -8,6 +8,10 @@ Cross-platform music player for Windows, Linux and Mac: modern and no-frills, wi
 
 ![Modern 2 theme, disc on the left and track drawer from below](docs/screenshots/moderno2-tendina.svg)
 
+![Central cover disc style like CarPlayer: grooved vinyl with cover art in the centre circle](docs/screenshots/moderno2-copertina-centrale.svg)
+
+![Central cover with no cover art: musical note in the centre circle](docs/screenshots/moderno2-nota-senza-copertina.svg)
+
 ![Modern 1 theme, disc on top and playlist drawer on the right](docs/screenshots/moderno1-tendina.svg)
 
 ![Settings: choose Simple, Modern 1 or Modern 2](docs/screenshots/impostazioni-interfacce.svg)
@@ -21,6 +25,8 @@ Cross-platform music player for Windows, Linux and Mac: modern and no-frills, wi
 ![Settings with automatic screensaver](docs/screenshots/impostazioni.png)
 
 ## What's new in 2.2.1
+
+- **Disc style choice** in **Settings → Disc style**, saved: **Large cover** (the usual one, default) or **Central cover** like CarPlayer Android/car head units, with black grooved vinyl around it, cover art inside the centre circle spinning with the disc and a **musical note** in the circle when cover art is missing. It applies to Simple, Modern 1, Modern 2, full screen and screensaver, and switches right away even while music is playing
 
 - **Now also for Linux and Mac**: same version and same **Simple**, **Modern 1 · disc on top** and **Modern 2 · disc on the left** interfaces on Windows, Linux and Mac. Linux gets a portable x86_64 `.tar.gz` with executable, icon, `.desktop` file and instructions; Mac gets a universal app (Apple Silicon and Intel) in a `.zip`, for macOS 11 or later
 - **Honest limits outside Windows**: WMA on Linux/Mac needs `ffmpeg` installed (on Windows the system reads it); the File Explorer right-click entry, taskbar preview/progress and matching file/shortcut icons remain Windows-only. On Linux/Mac open tracks from the program, by dragging them onto the window or passing them on the command line
