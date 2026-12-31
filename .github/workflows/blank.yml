@@ -1,4 +1,4 @@
-name: Crea installer
+name: Crea installer e pacchetti
 
 on:
   push:
@@ -9,7 +9,8 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  windows:
+    name: Windows installer e portatile
     runs-on: windows-latest
 
     steps:
@@ -44,9 +45,6 @@ jobs:
             exit 1
           }
 
-          # Il runtime MSVC deve essere statico (.cargo/config.toml, +crt-static):
-          # su un PC pulito senza Visual C++ Redistributable non deve comparire
-          # l'errore VCRUNTIME140.dll mancante.
           $bytes = [System.IO.File]::ReadAllText((Resolve-Path $exe), [System.Text.Encoding]::ASCII)
           foreach ($dll in @("VCRUNTIME140", "MSVCP140")) {
             if ($bytes.Contains($dll)) {
@@ -76,23 +74,136 @@ jobs:
             exit 1
           }
 
-          # Anche la versione portatile (singolo exe) va nella release.
           Copy-Item -Force $exe "dist\LettoreMusicaleCP-$version.exe"
           Get-ChildItem dist | ForEach-Object { Write-Host "$($_.Name)  $($_.Length) byte" }
 
-      - name: Carica l'installer come artifact
+      - name: Carica pacchetti Windows
         uses: actions/upload-artifact@v4
         with:
-          name: LettoreMusicaleCP_Setup_${{ env.APP_VER }}
+          name: LettoreMusicaleCP-windows
           path: dist/*.exe
           if-no-files-found: error
 
-      - name: Pubblica la release con installer e portatile
+  linux:
+    name: Linux x86_64
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Dipendenze di sistema
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo systemctl stop unattended-upgrades.service 2>/dev/null || true
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libasound2-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl1-mesa-dev
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Compila e impacchetta Linux
+        run: chmod +x build-unix.sh && ./build-unix.sh linux
+
+      - name: Controlla pacchetto Linux
+        run: |
+          test -n "$(ls dist/*.tar.gz 2>/dev/null)" || { echo "manca il pacchetto Linux .tar.gz"; ls -l dist; exit 1; }
+          tar -tzf dist/*.tar.gz | grep -q '/LettoreMusicaleCP$' || { echo "eseguibile assente nel tar.gz"; exit 1; }
+          tar -tzf dist/*.tar.gz | grep -q '/LettoreMusicaleCP.desktop$' || { echo ".desktop assente nel tar.gz"; exit 1; }
+          ls -l dist
+
+      - name: Carica pacchetto Linux
+        uses: actions/upload-artifact@v4
+        with:
+          name: LettoreMusicaleCP-linux
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  macos:
+    name: macOS universale
+    runs-on: macos-15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Compila e impacchetta macOS
+        run: bash build-unix.sh macos
+
+      - name: Controlla pacchetto macOS
+        run: |
+          test -n "$(ls dist/*.zip 2>/dev/null)" || { echo "manca il pacchetto macOS .zip"; ls -l dist; exit 1; }
+          python3 - <<'PY'
+          import glob, sys, zipfile
+          zips = glob.glob("dist/*.zip")
+          names = zipfile.ZipFile(zips[0]).namelist()
+          print("\n".join(names))
+          for suffix in ("Contents/MacOS/LettoreMusicaleCP", "Contents/Info.plist", "Contents/Resources/AppIcon.icns"):
+              if not any(n.endswith(suffix) for n in names):
+                  print(f"manca {suffix} nello zip", file=sys.stderr)
+                  sys.exit(1)
+          PY
+          ls -l dist
+
+      - name: Carica pacchetto macOS
+        uses: actions/upload-artifact@v4
+        with:
+          name: LettoreMusicaleCP-macos
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    name: Pubblica release multipiattaforma
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Versione
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | sed 's/.*"\(.*\)"/\1/')
+          echo "APP_VER=$version" >> "$GITHUB_ENV"
+          echo "Versione: $version"
+
+      - name: Scarica pacchetti
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Controlla allegati release
+        run: |
+          ls -l dist
+          test -f "dist/LettoreMusicaleCP_Setup_${APP_VER}.exe"
+          test -f "dist/LettoreMusicaleCP-${APP_VER}.exe"
+          test -f "dist/LettoreMusicaleCP-${APP_VER}-linux-x86_64.tar.gz"
+          test -f "dist/LettoreMusicaleCP-${APP_VER}-macos-universal.zip"
+
+      - name: Pubblica la release multipiattaforma
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.APP_VER }}
           name: Lettore Musicale CP ${{ env.APP_VER }}
-          files: dist/*.exe
+          files: dist/*
           fail_on_unmatched_files: true
           body_path: RELEASE_NOTES.md
           allowUpdates: true
