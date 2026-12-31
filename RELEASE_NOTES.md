@@ -6,7 +6,7 @@ Lettore musicale moderno e senza fronzoli per Windows: un disco gira mentre la m
 
 - **Mini anteprima senza brano corretta**: quando nessuna traccia è in esecuzione, passando il mouse sull'icona nella barra delle applicazioni il nome del programma si vede per intero con caratteri più piccoli e centrati sullo sfondo a colori sfumati, senza più essere tagliato in basso o ai lati. Con una traccia in esecuzione titolo e artista restano come prima.
 - **Pulsanti con linea sottile sul tema chiaro**: controlli di riproduzione, pulsanti della playlist, icone in alto e pulsante di uscita da schermo intero hanno un contorno sottile e delicato, così si distinguono bene dallo sfondo chiaro senza diventare pesanti. Sul tema scuro restano come prima.
-- **Bordo esterno del disco più evidente in entrambi i temi**: sul tema scuro un anello chiaro continuo e un leggero alone fanno staccare il disco dallo sfondo; sul tema chiaro lo stesso lavoro lo fa un contorno scuro ben definito. Vale sia con la copertina sia senza, in finestra e a schermo intero, e la copertina resta smussata e senza tratteggio.
+- **Bordo esterno del disco sottile in entrambi i temi**: una sola linea continua molto sottile, chiara sul tema scuro e scura sul tema chiaro, fa staccare appena il disco dallo sfondo senza l'effetto di un bordo doppio o spesso. Vale sia con la copertina sia senza, in finestra e a schermo intero, e la copertina resta smussata e senza tratteggio.
 
 ### Novità della 2.1.5 (incluse)
 

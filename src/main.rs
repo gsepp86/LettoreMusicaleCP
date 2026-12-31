@@ -3295,13 +3295,6 @@ fn draw_vinyl_at(
         Color32::from_black_alpha(if dark { 60 } else { 18 }),
     );
 
-    // Alone chiaro discreto sul tema scuro: il bordo esterno del
-    // disco si stacca dallo sfondo senza un contorno duro o
-    // tratteggiato. Sul chiaro lo stacco lo fa il contorno scuro.
-    if dark {
-        p.circle_filled(c, r * 1.035, Color32::from_white_alpha(10));
-        p.circle_filled(c, r * 1.018, Color32::from_white_alpha(16));
-    }
     let body = if dark {
         Color32::from_gray(21)
     } else {
@@ -3335,41 +3328,17 @@ fn draw_vinyl_at(
         }
     }
 
-    // Bordo esterno ben leggibile in entrambi i temi: anello chiaro
-    // continuo sullo scuro, contorno scuro definito sul chiaro, con
-    // copertina chiara o scura e senza copertina. Sta sul filo del
+    // Bordo esterno: una sola linea continua molto sottile, chiara
+    // sullo scuro e scura sul chiaro, appena evidente in entrambi i
+    // temi, con copertina chiara o scura e senza copertina. Niente
+    // doppio anello né alone: era troppo spesso. Sta sul filo del
     // vinile, fuori dalla copertina smussata, che resta intatta.
-    if dark {
-        p.circle_stroke(
-            c,
-            r - 1.4,
-            Stroke::new(
-                2.6_f32,
-                Color32::from_rgba_unmultiplied(178, 196, 220, 185),
-            ),
-        );
-        p.circle_stroke(
-            c,
-            r - 4.2,
-            Stroke::new(1.2_f32, Color32::from_white_alpha(42)),
-        );
+    let rim = if dark {
+        Color32::from_rgba_unmultiplied(178, 196, 220, 150)
     } else {
-        // Anche sul chiaro il bordo deve notarsi: contorno scuro
-        // definito e continuo, con un filo interno più morbido.
-        p.circle_stroke(
-            c,
-            r - 1.4,
-            Stroke::new(
-                2.6_f32,
-                Color32::from_rgba_unmultiplied(38, 46, 62, 205),
-            ),
-        );
-        p.circle_stroke(
-            c,
-            r - 4.2,
-            Stroke::new(1.2_f32, Color32::from_black_alpha(55)),
-        );
-    }
+        Color32::from_rgba_unmultiplied(38, 46, 62, 165)
+    };
+    p.circle_stroke(c, r - 0.5, Stroke::new(1.0_f32, rim));
 
     // Cerchio centrale ben visibile, come il centro/etichetta dei dischi
     // di una volta: stessa misura, stessi anelli, con o senza copertina.

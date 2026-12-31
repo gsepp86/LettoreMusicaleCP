@@ -22,7 +22,7 @@ Repository: https://github.com/gsepp86/LettoreMusicaleCP
 
 - **Mini anteprima senza brano corretta**: quando nessuna traccia è in esecuzione, il nome del programma nella mini anteprima della barra delle applicazioni è più piccolo e si vede per intero, senza più tagli
 - **Pulsanti con linea sottile sul tema chiaro**: controlli, pulsanti playlist e icone in alto si distinguono bene dallo sfondo chiaro
-- **Bordo del disco più evidente in entrambi i temi**: anello esterno chiaro con leggero alone sul tema scuro e contorno scuro definito sul tema chiaro, così il disco si stacca sempre dallo sfondo, con o senza copertina, in finestra e a schermo intero
+- **Bordo del disco sottile in entrambi i temi**: una sola linea continua molto sottile, chiara sul tema scuro e scura sul tema chiaro, così il disco si stacca appena dallo sfondo senza un bordo doppio o spesso, con o senza copertina, in finestra e a schermo intero
 
 ## Novità della versione 2.1.5
 
