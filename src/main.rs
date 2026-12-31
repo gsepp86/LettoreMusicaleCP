@@ -1,4 +1,4 @@
-// Lettore Musicale CP 2.2.0: disco in vinile, playlist, tag e copertine.
+// Lettore Musicale CP 2.2.1: disco in vinile, playlist, tag e copertine.
 // Formati: MP3, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, AIFF, CAF, MP2,
 // MKA/WebM/MP4 (audio) diretti; WMA tramite Media Foundation di Windows.
 // ffmpeg resta solo un ripiego facoltativo, mai obbligatorio.
@@ -79,7 +79,7 @@ fn set_accent_idx(idx: usize) {
 }
 const PAYPAL: Color32 = Color32::from_rgb(0, 112, 186);
 const ERROR: Color32 = Color32::from_rgb(214, 82, 82);
-const VERSION: &str = "2.2.0";
+const VERSION: &str = "2.2.1";
 // Misure finestra: interfaccia leggermente più compatta della 2.1.2
 // (620x560). L'altezza si adatta al numero di brani, ma non supera mai
 // il massimo attuale di 560: oltre, la playlist scorre al suo interno.
@@ -166,6 +166,9 @@ enum Lang {
     En,
 }
 
+// Alcuni testi sono usati solo su una piattaforma (es. errori codec
+// Windows/Linux-Mac): il campo non usato sul sistema corrente è normale.
+#[allow(dead_code)]
 struct Tr {
     window_title: &'static str,
     app_name: &'static str,
@@ -240,6 +243,7 @@ struct Tr {
     err_playback: &'static str,
     err_drm: &'static str,
     err_codec: &'static str,
+    err_codec_platform: &'static str,
     err_unsupported: &'static str,
     playlist_saved: &'static str,
     err_playlist_save: &'static str,
@@ -315,7 +319,7 @@ const TR_IT: Tr = Tr {
     language_hint: "La lingua si applica subito a tutta l'interfaccia e resta salvata.",
     about_desc: "Lettore musicale moderno e senza fronzoli: disco in vinile, playlist, tag e \
                  copertine. Legge MP3, FLAC, WAV, OGG, Opus, M4A/AAC/ALAC, WMA, AIFF e altri \
-                 formati, senza programmi aggiuntivi. Interfaccia Semplice, Moderno 1 o Moderno 2 (stile CarPlayer), chiaro e scuro, italiano e inglese.",
+                 formati, senza programmi aggiuntivi. Lettore musicale multipiattaforma per Windows, Linux e Mac: interfaccia Semplice, Moderno 1 o Moderno 2 (stile CarPlayer), chiaro e scuro, italiano e inglese.",
     about_author: "Lettore Musicale CP, open source (MIT), creato da Peppe CP in collaborazione con IA.",
     donate_text: "Se vuoi sostenere il mio lavoro, premi il pulsante qui sotto per donare una \
                   somma a tua scelta. Ti ringrazio se lo farai!",
@@ -332,6 +336,7 @@ const TR_IT: Tr = Tr {
     err_playback: "Impossibile riprodurre questo file",
     err_drm: "File protetto da DRM: non può essere riprodotto",
     err_codec: "Codec non presente in questa edizione di Windows (manca il Media Feature Pack)",
+    err_codec_platform: "Formato WMA non supportato su questo sistema (su Windows viene letto dal sistema; qui serve ffmpeg installato)",
     err_unsupported: "Formato non supportato",
     playlist_saved: "Playlist salvata.",
     err_playlist_save: "Impossibile salvare la playlist",
@@ -407,7 +412,7 @@ const TR_EN: Tr = Tr {
     language_hint: "The language is applied right away and is remembered.",
     about_desc: "A modern, no-frills music player: spinning vinyl, playlist, tags and cover art. \
                  Plays MP3, FLAC, WAV, OGG, Opus, M4A/AAC/ALAC, WMA, AIFF and more, with no \
-                 extra programs needed. Simple, Modern 1 or Modern 2 (CarPlayer-style) interface, light and dark, Italian and English.",
+                 extra programs needed. Cross-platform music player for Windows, Linux and Mac: Simple, Modern 1 or Modern 2 (CarPlayer-style) interface, light and dark, Italian and English.",
     about_author: "Music Player CP, open source (MIT), made by Peppe CP together with AI.",
     donate_text: "If you'd like to support my work, press the button below to donate an amount \
                   of your choice. Thank you if you do!",
@@ -424,6 +429,7 @@ const TR_EN: Tr = Tr {
     err_playback: "This file cannot be played",
     err_drm: "DRM-protected file: it cannot be played",
     err_codec: "Codec missing in this Windows edition (Media Feature Pack not installed)",
+    err_codec_platform: "WMA format not supported on this system (on Windows it is read by the system; here it needs ffmpeg installed)",
     err_unsupported: "Unsupported format",
     playlist_saved: "Playlist saved.",
     err_playlist_save: "Could not save the playlist",
@@ -556,7 +562,10 @@ impl Default for Settings {
 fn settings_path() -> Option<PathBuf> {
     #[cfg(windows)]
     let base = std::env::var_os("APPDATA").map(PathBuf::from);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let base = std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join("Library").join("Application Support"));
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
@@ -682,6 +691,7 @@ fn nearest_screensaver_minutes(v: u32) -> u32 {
 /// Millisecondi di inattività dai contatori tick di Windows (u32 che
 /// gira ogni ~49 giorni): la sottrazione con wraparound resta giusta
 /// anche a cavallo del giro.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn idle_ms_from_ticks(now_tick: u32, last_input_tick: u32) -> u32 {
     now_tick.wrapping_sub(last_input_tick)
 }
@@ -726,6 +736,7 @@ fn screensaver_should_exit(
 /// Il valore è in millesimi (0..=1000) per aggiornamenti fini senza
 /// chiamate eccessive: la barra si muove regolare, non a scatti.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(not(windows), allow(dead_code))]
 enum TaskbarProgress {
     /// Nessuna barra: nessun brano, Stop, fine playlist o brano
     /// pronto ma mai partito.
@@ -744,6 +755,7 @@ enum TaskbarProgress {
 /// aggiornato, cambio traccia e Ripeti azzerano `played`, la
 /// dissolvenza mostra il brano in entrata che già suona.
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(windows), allow(dead_code))]
 fn taskbar_progress(
     has_track: bool,
     stopped: bool,
@@ -3732,7 +3744,16 @@ impl App {
             },
             PlayerError::Playback => t.err_playback.to_string(),
             PlayerError::Drm => t.err_drm.to_string(),
-            PlayerError::CodecMissing => t.err_codec.to_string(),
+            PlayerError::CodecMissing => {
+                #[cfg(windows)]
+                {
+                    t.err_codec.to_string()
+                }
+                #[cfg(not(windows))]
+                {
+                    t.err_codec_platform.to_string()
+                }
+            }
             PlayerError::Unsupported => t.err_unsupported.to_string(),
         }
     }

@@ -2,7 +2,7 @@
 
 🇮🇹 [Versione italiana](README.md)
 
-Modern, no-frills music player for Windows, with three interfaces to choose in **Settings**: **Simple** (the usual one), **Modern 1 · disc on top** and **Modern 2 · disc on the left**, the latter two CarPlayer-style with a cover strip at the bottom and a playlist drawer. A record spins while music plays: the album cover fills almost the whole disc, with the small centre label like records used to have.
+Cross-platform music player for Windows, Linux and Mac: modern and no-frills, with three interfaces to choose in **Settings**: **Simple** (the usual one), **Modern 1 · disc on top** and **Modern 2 · disc on the left**, the latter two CarPlayer-style with a cover strip at the bottom and a playlist drawer. A record spins while music plays: the album cover fills almost the whole disc, with the small centre label like records used to have.
 
 🌐 **Language:** the program interface is available in **English** and Italian.
 
@@ -19,6 +19,12 @@ Modern, no-frills music player for Windows, with three interfaces to choose in *
 ![Minimal screensaver](docs/screenshots/salvaschermo-minimale.png)
 
 ![Settings with automatic screensaver](docs/screenshots/impostazioni.png)
+
+## What's new in 2.2.1
+
+- **Now also for Linux and Mac**: same version and same **Simple**, **Modern 1 · disc on top** and **Modern 2 · disc on the left** interfaces on Windows, Linux and Mac. Linux gets a portable x86_64 `.tar.gz` with executable, icon, `.desktop` file and instructions; Mac gets a universal app (Apple Silicon and Intel) in a `.zip`, for macOS 11 or later
+- **Honest limits outside Windows**: WMA on Linux/Mac needs `ffmpeg` installed (on Windows the system reads it); the File Explorer right-click entry, taskbar preview/progress and matching file/shortcut icons remain Windows-only. On Linux/Mac open tracks from the program, by dragging them onto the window or passing them on the command line
+- **First launch on Mac**: the app is not Apple-signed/notarized, so the first time right-click the app → **Open** and confirm; after that it opens normally
 
 ## Features
 
@@ -49,7 +55,11 @@ Modern, no-frills music player for Windows, with three interfaces to choose in *
 
 ## Download
 
-Download **`LettoreMusicaleCP_Setup_2.2.0.exe`** (Windows installer) from the [Releases](https://github.com/gsepp86/LettoreMusicaleCP/releases) page of this repository and run it. A portable single-file version, `LettoreMusicaleCP-2.2.0.exe`, is available there too (the portable build does not register itself in Windows).
+From the [Releases](https://github.com/gsepp86/LettoreMusicaleCP/releases) page download the file for your system:
+
+- **Windows**: **`LettoreMusicaleCP_Setup_2.2.1.exe`** (installer), or the portable single-file `LettoreMusicaleCP-2.2.1.exe` (the portable build does not register itself in Windows)
+- **Linux x86_64**: `LettoreMusicaleCP-2.2.1-linux-x86_64.tar.gz` — extract it and run `./LettoreMusicaleCP`; the archive also contains the icon, a `.desktop` file and `LEGGIMI.txt` with system dependencies (ALSA/libasound2, libxkbcommon, Wayland/X11 and OpenGL) and optional app-menu instructions
+- **Mac (Apple Silicon and Intel, macOS 11+)**: `LettoreMusicaleCP-2.2.1-macos-universal.zip` — extract **Lettore Musicale CP.app** wherever you like, for example Applications. The app is not Apple-signed/notarized: the first time right-click it → **Open** and confirm; after that it opens normally
 
 To make it the default player on Windows 11: install it, then open **Settings → Apps → Default apps**, search for **Lettore Musicale CP**, and assign the extensions you want (for example `.mp3`, `.flac`, `.opus`, `.wma`, `.m3u8`). For build instructions, see the [Italian README](README.md).
 

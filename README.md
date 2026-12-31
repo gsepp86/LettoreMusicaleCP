@@ -1,4 +1,4 @@
-# Lettore musicale CP 2.2.0
+# Lettore musicale CP 2.2.1
 
 🇬🇧 [English version](README.en.md)
 
@@ -18,7 +18,7 @@
 
 ![Impostazioni con salvaschermo automatico](docs/screenshots/impostazioni.png)
 
-Lettore musicale moderno e senza fronzoli per Windows, con tre interfacce a scelta in **Impostazioni**: **Semplice** (quella di sempre), **Moderno 1 · disco sopra** e **Moderno 2 · disco a sinistra**, queste ultime in stile CarPlayer con copertine in basso e tendina playlist. Un disco gira mentre la musica suona: la copertina dell'album occupa quasi tutto il disco, con il cerchietto centrale come nei dischi di una volta.
+Lettore musicale multipiattaforma per Windows, Linux e Mac, moderno e senza fronzoli, con tre interfacce a scelta in **Impostazioni**: **Semplice** (quella di sempre), **Moderno 1 · disco sopra** e **Moderno 2 · disco a sinistra**, queste ultime in stile CarPlayer con copertine in basso e tendina playlist. Un disco gira mentre la musica suona: la copertina dell'album occupa quasi tutto il disco, con il cerchietto centrale come nei dischi di una volta.
 
 ## Se vuoi contribuire al mio lavoro ti lascio in basso il pulsante per contribuire anche con una piccola donazione simbolica visto che una app così utile gratis per sempre non la trovi ovunque apprezzo il gesto ;-)
 
@@ -27,6 +27,13 @@ Lettore musicale moderno e senza fronzoli per Windows, con tre interfacce a scel
 <a href="https://paypal.me/PeppeCP"><img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal&style=for-the-badge" alt="Donate via PayPal" width="220"></a>
 
 Repository: https://github.com/gsepp86/LettoreMusicaleCP
+
+## Novità della versione 2.2.1
+
+- **Ora anche per Linux e Mac**: stessa versione e stesse interfacce **Semplice**, **Moderno 1 · disco sopra** e **Moderno 2 · disco a sinistra** su Windows, Linux e Mac. Per Linux c'è un archivio portatile x86_64 (`.tar.gz`) con eseguibile, icona, file `.desktop` e istruzioni; per Mac un'app universale (Apple Silicon e Intel) in `.zip`, per macOS 11 o successivo
+- **Limiti onesti fuori da Windows**: WMA su Linux/Mac richiede `ffmpeg` installato (su Windows lo legge il sistema); voce tasto destro di Esplora file, anteprima/avanzamento nella barra delle applicazioni e icone file/collegamenti abbinate restano funzioni solo Windows. Su Linux/Mac apri i brani dal programma, trascinandoli sulla finestra o passandoli da riga di comando
+- **Prima apertura su Mac**: l'app non è firmata/notarizzata Apple, quindi la prima volta fai tasto destro sull'app → **Apri** e conferma; le volte successive si apre normalmente
+- Impostazioni salvate nel percorso utente del sistema: `%APPDATA%\LettoreMusicaleCP` su Windows, `~/.config/LettoreMusicaleCP` su Linux, `~/Library/Application Support/LettoreMusicaleCP` su Mac
 
 ## Novità della versione 2.2.0
 
@@ -156,7 +163,11 @@ Non serve installare codec o programmi aggiuntivi. Se `ffmpeg.exe` è presente a
 
 ## Installazione
 
-Scarica `LettoreMusicaleCP_Setup_2.2.0.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.2.0.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
+Dalla pagina delle release scarica il file per il tuo sistema:
+
+- **Windows**: `LettoreMusicaleCP_Setup_2.2.1.exe` installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.2.1.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows)
+- **Linux x86_64**: `LettoreMusicaleCP-2.2.1-linux-x86_64.tar.gz` — estrai l'archivio e avvia `./LettoreMusicaleCP`; dentro trovi anche icona, file `.desktop` e `LEGGIMI.txt` con dipendenze di sistema (ALSA/libasound2, libxkbcommon, Wayland/X11 e OpenGL, presenti in quasi tutte le distribuzioni desktop) e istruzioni facoltative per il menu applicazioni
+- **Mac (Apple Silicon e Intel, macOS 11+)**: `LettoreMusicaleCP-2.2.1-macos-universal.zip` — estrai **Lettore Musicale CP.app** e mettila dove vuoi, per esempio in Applicazioni. L'app non è firmata/notarizzata Apple: la prima volta fai tasto destro sull'app → **Apri** e conferma; poi si apre normalmente
 
 ### Impostarlo come programma predefinito su Windows 11
 
@@ -169,13 +180,13 @@ Da quel momento il doppio clic su quei file li apre con Lettore Musicale CP. Se 
 
 ## Compilazione dal sorgente
 
-Serve Rust con la toolchain MSVC, disponibile su [rustup.rs](https://rustup.rs).
+Serve Rust, disponibile su [rustup.rs](https://rustup.rs). Su Windows usa la toolchain MSVC:
 
 ```
 cargo build --release
 ```
 
-L'eseguibile si trova in `target\release\lettore-musicale.exe`. L'installer si crea con Inno Setup 6 compilando `installer\installer.iss` dopo la build per `x86_64-pc-windows-msvc`.
+L'eseguibile si trova in `target\release\lettore-musicale.exe`. L'installer Windows si crea con Inno Setup 6 compilando `installer\installer.iss` dopo la build per `x86_64-pc-windows-msvc`. Su Linux (con le librerie di sviluppo ALSA, xkbcommon, Wayland/X11 e OpenGL) e su Mac i pacchetti si creano con `./build-unix.sh linux` oppure `./build-unix.sh macos`.
 
 ## Tecnologia
 

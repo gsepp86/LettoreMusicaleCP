@@ -1,8 +1,15 @@
-## Lettore Musicale CP 2.2.0
+## Lettore Musicale CP 2.2.1
 
-Lettore musicale moderno e senza fronzoli per Windows: un disco gira mentre la musica suona e la copertina dell'album occupa quasi tutto il disco. Tre interfacce a scelta (Semplice, Moderno 1 disco sopra, Moderno 2 disco a sinistra), italiano e inglese, tema scuro e chiaro.
+Lettore musicale multipiattaforma per Windows, Linux e Mac, moderno e senza fronzoli: un disco gira mentre la musica suona e la copertina dell'album occupa quasi tutto il disco. Tre interfacce a scelta (Semplice, Moderno 1 disco sopra, Moderno 2 disco a sinistra), italiano e inglese, tema scuro e chiaro.
 
-### Novità della 2.2.0
+### Novità della 2.2.1
+
+- **Stessa versione per Windows, Linux e Mac**: interfacce **Semplice**, **Moderno 1 · disco sopra** e **Moderno 2 · disco a sinistra**, colori, italiano/inglese, scratch, schermo intero e salvaschermo anche fuori da Windows. In questa release trovi installer e portatile per Windows, archivio portatile x86_64 per Linux (`.tar.gz`, con icona, file `.desktop` e istruzioni) e app universale per Mac Apple Silicon e Intel (`.zip`, macOS 11 o successivo).
+- **Limiti onesti fuori da Windows**: WMA su Linux/Mac richiede `ffmpeg` installato, altrimenti il programma mostra un errore chiaro senza bloccarsi (su Windows WMA lo legge il sistema). Voce tasto destro di Esplora file, anteprima/avanzamento nella barra delle applicazioni e icone file/collegamenti abbinate sono funzioni solo Windows. Su Linux/Mac i brani si aprono dal programma, trascinandoli sulla finestra o passandoli da riga di comando; l'associazione dal Finder non è registrata.
+- **Prima apertura su Mac**: l'app non è firmata/notarizzata Apple. La prima volta fai tasto destro su **Lettore Musicale CP.app** → **Apri** e conferma; le volte successive si apre normalmente.
+- **Impostazioni nel percorso giusto per sistema**: Windows `%APPDATA%\LettoreMusicaleCP`, Linux `~/.config/LettoreMusicaleCP`, Mac `~/Library/Application Support/LettoreMusicaleCP`.
+
+### Novità della 2.2.0 (incluse)
 
 - **Tre interfacce a scelta** in **Impostazioni → Interfaccia**, con scelta salvata e ricordata alla riapertura: **Semplice** è quella di sempre e resta la predefinita per chi aggiorna, così nessuno si ritrova l'interfaccia cambiata senza averlo scelto; **Moderno 1 · disco sopra** e **Moderno 2 · disco a sinistra** sono in stile CarPlayer, con fondo scuro tinto del colore scelto, pannelli arrotondati e comandi grandi su pastiglia. Il cambio tra le tre interfacce avviene subito, anche a musica in corso, senza interrompere il brano e senza perdere playlist o posizione; la finestra si adatta da sola a ciascuna interfaccia.
 - **Moderno 1 (disco sopra)**: disco grande in alto al centro, sotto titolo e artista ben leggibili, barra di avanzamento con i tempi, comandi su pastiglia e volume. La **tendina playlist si apre a destra** col pulsante in alto a destra (e con lo stesso pulsante si richiude): da aperta la finestra si allarga invece di coprire il disco, e contiene elenco brani con titolo, artista e durata, più Apri, Salva e Svuota playlist.
@@ -54,7 +61,11 @@ Lettore musicale moderno e senza fronzoli per Windows: un disco gira mentre la m
 
 ### Download
 
-Scarica **`LettoreMusicaleCP_Setup_2.2.0.exe`** qui sotto e avvialo: si installa anche sopra le versioni precedenti. Per impostarlo come predefinito su Windows 11: **Impostazioni → App → App predefinite → Lettore Musicale CP**, poi assegna le estensioni che vuoi. In alternativa, `LettoreMusicaleCP-2.2.0.exe` è la versione portatile a singolo file: basta scaricarla e avviarla (la portatile non si registra in Windows).
+Scarica qui sotto il file per il tuo sistema:
+
+- **Windows**: **`LettoreMusicaleCP_Setup_2.2.1.exe`** si installa anche sopra le versioni precedenti. Per impostarlo come predefinito su Windows 11: **Impostazioni → App → App predefinite → Lettore Musicale CP**, poi assegna le estensioni che vuoi. In alternativa, `LettoreMusicaleCP-2.2.1.exe` è la versione portatile a singolo file (la portatile non si registra in Windows)
+- **Linux x86_64**: `LettoreMusicaleCP-2.2.1-linux-x86_64.tar.gz` — estrai e avvia `./LettoreMusicaleCP`; nel `LEGGIMI.txt` trovi dipendenze e istruzioni per il menu applicazioni
+- **Mac universale (macOS 11+)**: `LettoreMusicaleCP-2.2.1-macos-universal.zip` — estrai l'app; prima apertura con tasto destro → **Apri** perché non è firmata/notarizzata Apple
 
 ---
 
