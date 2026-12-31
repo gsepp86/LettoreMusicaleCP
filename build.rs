@@ -2,15 +2,15 @@
 // vinile sopra, distinta dall'icona dell'app. Viene generata qui in
 // target/file-audio.ico (e salvata anche in assets/file-audio.ico) cosi'
 // installer ed eseguibile la trovano sempre dopo `cargo build`.
-fn disegna_icona_file(dim: u32) -> image::RgbaImage {
+fn disegna_icona_file(dim: u32, colore: [u8; 3], piega_col: [u8; 3]) -> image::RgbaImage {
     // Disegno a 4x e riduco: bordi morbidi anche alle dimensioni piccole.
     let ss = 4u32;
     let n = dim * ss;
     let s = n as f32 / 256.0;
     let mut img = image::RgbaImage::new(n, n);
-    let blu = [37u8, 99, 235, 255];
+    let blu = [colore[0], colore[1], colore[2], 255];
     let bianco = [255u8, 255, 255, 255];
-    let piega = [191u8, 219, 254, 255];
+    let piega = [piega_col[0], piega_col[1], piega_col[2], 255];
     let righe = [148u8, 163, 184, 255];
     let nero = [17u8, 24, 39, 255];
     let solchi = [75u8, 85, 99, 255];
@@ -63,6 +63,94 @@ fn disegna_icona_file(dim: u32) -> image::RgbaImage {
     image::imageops::resize(&img, dim, dim, image::imageops::FilterType::Triangle)
 }
 
+
+/// Icona app: disco vinile con etichetta del colore tema.
+fn disegna_icona_app(dim: u32, colore: [u8; 3]) -> image::RgbaImage {
+    let ss = 4u32;
+    let n = dim * ss;
+    let mut img = image::RgbaImage::new(n, n);
+    let c = n as f32 / 2.0;
+    let r = c - ss as f32;
+    for y in 0..n {
+        for x in 0..n {
+            let dx = x as f32 + 0.5 - c;
+            let dy = y as f32 + 0.5 - c;
+            let d = (dx * dx + dy * dy).sqrt();
+            let alpha = ((r + ss as f32 * 0.5 - d).clamp(0.0, ss as f32) / ss as f32 * 255.0) as u8;
+            let col = if d <= r * 0.07 {
+                [14, 14, 16, alpha]
+            } else if d <= r * 0.38 {
+                [colore[0], colore[1], colore[2], alpha]
+            } else {
+                let g = (d / ss as f32 * 1.6).sin() * 0.5 + 0.5;
+                let v = (20.0 + g * 18.0) as u8;
+                [v, v, v + 4, alpha]
+            };
+            img.put_pixel(x, y, image::Rgba(col));
+        }
+    }
+    image::imageops::resize(&img, dim, dim, image::imageops::FilterType::Triangle)
+}
+
+fn scrivi_ico(percorso: &std::path::Path, disegna: &dyn Fn(u32) -> image::RgbaImage) {
+    let dimensioni = [16u32, 24, 32, 48, 64, 128, 256];
+    let mut pngs: Vec<Vec<u8>> = Vec::new();
+    for dim in dimensioni {
+        let img = disegna(dim);
+        let mut buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut buf, image::ImageFormat::Png)
+            .expect("codifica PNG icona");
+        pngs.push(buf.into_inner());
+    }
+    let mut ico: Vec<u8> = Vec::new();
+    ico.extend_from_slice(&[0, 0, 1, 0]);
+    ico.extend_from_slice(&(dimensioni.len() as u16).to_le_bytes());
+    let mut offset = 6 + 16 * dimensioni.len() as u32;
+    for (i, dim) in dimensioni.iter().enumerate() {
+        ico.push(if *dim >= 256 { 0 } else { *dim as u8 });
+        ico.push(if *dim >= 256 { 0 } else { *dim as u8 });
+        ico.extend_from_slice(&[0, 0, 1, 0, 32, 0]);
+        ico.extend_from_slice(&(pngs[i].len() as u32).to_le_bytes());
+        ico.extend_from_slice(&offset.to_le_bytes());
+        offset += pngs[i].len() as u32;
+    }
+    for png in &pngs {
+        ico.extend_from_slice(png);
+    }
+    std::fs::write(percorso, ico).expect("scrittura icona ico");
+}
+
+/// Varianti colore delle icone app e file audio, in target/icons/:
+/// l'installer le mette in {app}\icons e il programma le abbina al
+/// tema scelto. Stessa forma, solo colore diverso.
+fn genera_varianti_icone() {
+    let dir = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap())
+        .join("target")
+        .join("icons");
+    std::fs::create_dir_all(&dir).ok();
+    let temi: [(&str, [u8; 3]); 6] = [
+        ("azzurro", [58, 140, 235]),
+        ("viola", [139, 92, 246]),
+        ("verde", [34, 170, 110]),
+        ("arancio", [242, 130, 40]),
+        ("rosa", [236, 85, 150]),
+        ("grafite", [105, 115, 130]),
+    ];
+    for (slug, colore) in temi {
+        let piega = [
+            (255.0 - (255.0 - colore[0] as f32) * 0.35) as u8,
+            (255.0 - (255.0 - colore[1] as f32) * 0.35) as u8,
+            (255.0 - (255.0 - colore[2] as f32) * 0.35) as u8,
+        ];
+        scrivi_ico(&dir.join(format!("app-{slug}.ico")), &|dim| {
+            disegna_icona_app(dim, colore)
+        });
+        scrivi_ico(&dir.join(format!("file-{slug}.ico")), &|dim| {
+            disegna_icona_file(dim, colore, piega)
+        });
+    }
+}
+
 fn genera_icona_file() -> std::path::PathBuf {
     let dir = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("target");
     std::fs::create_dir_all(&dir).ok();
@@ -71,7 +159,7 @@ fn genera_icona_file() -> std::path::PathBuf {
     let dimensioni = [16u32, 24, 32, 48, 64, 128, 256];
     let mut pngs: Vec<Vec<u8>> = Vec::new();
     for dim in dimensioni {
-        let img = disegna_icona_file(dim);
+        let img = disegna_icona_file(dim, [37, 99, 235], [191, 219, 254]);
         let mut buf = std::io::Cursor::new(Vec::new());
         img.write_to(&mut buf, image::ImageFormat::Png)
             .expect("codifica PNG icona file");
@@ -98,6 +186,7 @@ fn genera_icona_file() -> std::path::PathBuf {
 
 fn main() {
     let icona_file = genera_icona_file();
+    genera_varianti_icone();
     // Incorpora l'icona nell'eseguibile Windows (Esplora file, barra delle applicazioni).
     // Solo compilando da Windows: da altri sistemi manca rc.exe e la build
     // incrociata (controllo tipi) deve poter andare avanti senza icona.

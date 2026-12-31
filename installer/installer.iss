@@ -1,6 +1,6 @@
 ; Inno Setup 6 - https://jrsoftware.org/isinfo.php
 #define AppName "Lettore Musicale CP"
-#define AppVer "2.1.6"
+#define AppVer "2.1.7"
 #define Exe "LettoreMusicaleCP.exe"
 #define ProgIdAudio "LettoreMusicaleCP.audio"
 #define ProgIdPlaylist "LettoreMusicaleCP.playlist"
@@ -54,6 +54,9 @@ Source: "..\target\x86_64-pc-windows-msvc\release\lettore-musicale.exe"; DestDir
 ; Icona dei file audio/playlist: foglio con disco, distinta dall'icona dell'app.
 ; Generata da build.rs in target\ durante cargo build (copia in assets\file-audio.ico).
 Source: "..\target\file-audio.ico"; DestDir: "{app}"; Flags: ignoreversion
+; Varianti colore delle icone (app e file audio) per i temi colore:
+; il programma le abbina al tema scelto in Impostazioni.
+Source: "..\target\icons\*.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#Exe}"; AppUserModelID: "PeppeCP.LettoreMusicaleCP"
@@ -82,6 +85,12 @@ Root: HKA; Subkey: "Software\Classes\{#ProgIdPlaylist}"; ValueType: string; Valu
 Root: HKA; Subkey: "Software\Classes\{#ProgIdPlaylist}\DefaultIcon"; ValueType: string; ValueData: "{app}\file-audio.ico,0"
 Root: HKA; Subkey: "Software\Classes\{#ProgIdPlaylist}\shell"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "{#AppName}"
 Root: HKA; Subkey: "Software\Classes\{#ProgIdPlaylist}\shell\open\command"; ValueType: string; ValueData: """{app}\{#Exe}"" ""%1"""
+
+; Icona file per-utente (HKCU): il programma la aggiorna col tema colore
+; scelto; l'installer la crea cosi la disinstallazione la rimuove e non
+; restano icone rotte. Non cambia il programma predefinito.
+Root: HKCU; Subkey: "Software\Classes\{#ProgIdAudio}\DefaultIcon"; ValueType: string; ValueData: "{app}\icons\file-azzurro.ico,0"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\{#ProgIdPlaylist}\DefaultIcon"; ValueType: string; ValueData: "{app}\icons\file-azzurro.ico,0"; Flags: uninsdeletekey
 
 ; Capabilities: cio che Windows 11 legge per elencare l'app in App predefinite.
 Root: HKA; Subkey: "{#CapabilitiesKey}"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#AppName}"; Flags: uninsdeletekey
@@ -159,6 +168,99 @@ Root: HKA; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; 
 Root: HKA; Subkey: "Software\Classes\.mp4\OpenWithProgids"; ValueType: string; ValueName: "{#ProgIdAudio}"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.m3u8\OpenWithProgids"; ValueType: string; ValueName: "{#ProgIdPlaylist}"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.m3u\OpenWithProgids"; ValueType: string; ValueName: "{#ProgIdPlaylist}"; ValueData: ""; Flags: uninsdeletevalue
+
+; Tasto destro Esplora file: «Aggiungi alla coda Lettore Musicale CP».
+; SystemFileAssociations: la voce compare per i file supportati anche se
+; il programma predefinito e un altro, senza cambiarlo. Comando --coda:
+; brani in fondo alla playlist, senza interrompere la riproduzione.
+; Con selezione multipla Esplora file invoca una volta per file: il
+; programma raggruppa le aggiunte ravvicinate. Disinstallazione rimuove
+; le chiavi del verbo (uninsdeletekey). La portable non registra nulla.
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mp3\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mp3\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mp3\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mp3\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mp2\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mp2\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mp2\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mp2\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.flac\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.flac\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.flac\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.flac\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.wav\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.wav\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.wav\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.wav\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.wave\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.wave\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.wave\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.wave\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.ogg\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.ogg\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.ogg\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.ogg\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.oga\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.oga\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.oga\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.oga\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.opus\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.opus\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.opus\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.opus\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.m4a\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.m4a\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.m4a\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.m4a\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.aac\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.aac\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.aac\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.aac\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.alac\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.alac\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.alac\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.alac\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.wma\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.wma\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.wma\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.wma\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.aif\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.aif\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.aif\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.aif\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.aiff\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.aiff\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.aiff\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.aiff\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.caf\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.caf\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.caf\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.caf\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mka\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mka\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mka\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mka\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.webm\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.webm\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.webm\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.webm\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.m3u8\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.m3u8\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.m3u8\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.m3u8\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.m3u\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.m3u\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.m3u\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.m3u\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
+; Stessa voce sulle cartelle: i brani dentro vengono aggiunti in coda.
+Root: HKA; Subkey: "Software\Classes\Directory\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueData: "Aggiungi alla coda Lettore Musicale CP"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Directory\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Aggiungi alla coda Lettore Musicale CP"
+Root: HKA; Subkey: "Software\Classes\Directory\shell\LettoreMusicaleCPQueue"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#Exe},0"
+Root: HKA; Subkey: "Software\Classes\Directory\shell\LettoreMusicaleCPQueue\command"; ValueType: string; ValueData: """{app}\{#Exe}"" --coda ""%1"""
 
 ; App Paths: avvio per nome e riconoscimento dell'eseguibile.
 Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\{#Exe}"; ValueType: string; ValueData: "{app}\{#Exe}"; Flags: uninsdeletekey

@@ -1,4 +1,4 @@
-// Lettore Musicale CP 2.1.6: disco in vinile, playlist, tag e copertine.
+// Lettore Musicale CP 2.1.7: disco in vinile, playlist, tag e copertine.
 // Formati: MP3, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, AIFF, CAF, MP2,
 // MKA/WebM/MP4 (audio) diretti; WMA tramite Media Foundation di Windows.
 // ffmpeg resta solo un ripiego facoltativo, mai obbligatorio.
@@ -50,11 +50,36 @@ fn ext_of(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-const ACCENT: Color32 = Color32::from_rgb(58, 140, 235);
-const ACCENT_DEEP: Color32 = Color32::from_rgb(38, 106, 189);
+/// Temi colore: (nome file/icona, accento, accento profondo).
+/// Azzurro CP è quello di sempre ed è il default.
+const ACCENTS: [(&str, (u8, u8, u8), (u8, u8, u8)); 6] = [
+    ("azzurro", (58, 140, 235), (38, 106, 189)),
+    ("viola", (139, 92, 246), (109, 40, 217)),
+    ("verde", (34, 170, 110), (21, 128, 82)),
+    ("arancio", (242, 130, 40), (205, 95, 20)),
+    ("rosa", (236, 85, 150), (200, 50, 115)),
+    ("grafite", (105, 115, 130), (75, 85, 100)),
+];
+static ACCENT_IDX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn accent() -> Color32 {
+    let (_, (r, g, b), _) = ACCENTS[ACCENT_IDX.load(std::sync::atomic::Ordering::Relaxed) % 6];
+    Color32::from_rgb(r, g, b)
+}
+fn accent_deep() -> Color32 {
+    let (_, _, (r, g, b)) = ACCENTS[ACCENT_IDX.load(std::sync::atomic::Ordering::Relaxed) % 6];
+    Color32::from_rgb(r, g, b)
+}
+#[cfg_attr(not(windows), allow(dead_code))]
+fn accent_rgb() -> (u8, u8, u8) {
+    ACCENTS[ACCENT_IDX.load(std::sync::atomic::Ordering::Relaxed) % 6].1
+}
+fn set_accent_idx(idx: usize) {
+    ACCENT_IDX.store(idx % 6, std::sync::atomic::Ordering::Relaxed);
+}
 const PAYPAL: Color32 = Color32::from_rgb(0, 112, 186);
 const ERROR: Color32 = Color32::from_rgb(214, 82, 82);
-const VERSION: &str = "2.1.6";
+const VERSION: &str = "2.1.7";
 // Misure finestra: interfaccia leggermente più compatta della 2.1.2
 // (620x560). L'altezza si adatta al numero di brani, ma non supera mai
 // il massimo attuale di 560: oltre, la playlist scorre al suo interno.
@@ -121,6 +146,18 @@ struct Tr {
     crossfade: &'static str,
     crossfade_hint: &'static str,
     crossfade_duration: &'static str,
+    screensaver: &'static str,
+    screensaver_hint: &'static str,
+    screensaver_after: &'static str,
+    screensaver_style: &'static str,
+    screensaver_full: &'static str,
+    screensaver_minimal: &'static str,
+    screensaver_style_hint: &'static str,
+    screensaver_exit_hint: &'static str,
+    scratch: &'static str,
+    scratch_hint: &'static str,
+    color_theme: &'static str,
+    color_names: [&'static str; 6],
     show_solo: &'static str,
     show_playlist: &'static str,
     fullscreen: &'static str,
@@ -192,6 +229,18 @@ const TR_IT: Tr = Tr {
     crossfade: "Dissolvenza incrociata",
     crossfade_hint: "A fine brano il successivo parte in sovrapposizione mentre il corrente sfuma.",
     crossfade_duration: "Durata",
+    screensaver: "Salvaschermo automatico",
+    screensaver_hint: "Se non usi il PC per i minuti scelti, l'animazione a schermo intero parte da sola. Muovi il mouse per uscire. Non parte se la finestra è minimizzata.",
+    screensaver_after: "Parte dopo",
+    screensaver_style: "Animazione",
+    screensaver_full: "Completa",
+    screensaver_minimal: "Minimale",
+    screensaver_style_hint: "Minimale: sfondo calmo e scuro, come un salvaschermo. Completa: gli effetti di sempre.",
+    screensaver_exit_hint: "Muovi il mouse per uscire",
+    scratch: "Scratch sul disco (DJ)",
+    scratch_hint: "Trascina il disco in cerchio per fare scratch e spostare il brano avanti e indietro. Al rilascio la riproduzione riprende dalla nuova posizione.",
+    color_theme: "Colore",
+    color_names: ["Azzurro CP", "Viola", "Verde", "Arancio", "Rosa", "Grafite"],
     show_solo: "Mostra solo brano",
     show_playlist: "Mostra playlist",
     fullscreen: "Schermo intero con effetti",
@@ -266,6 +315,18 @@ const TR_EN: Tr = Tr {
     crossfade: "Crossfade",
     crossfade_hint: "Near the end of a track the next one starts overlapping while the current one fades out.",
     crossfade_duration: "Duration",
+    screensaver: "Automatic screensaver",
+    screensaver_hint: "If you do not use the PC for the chosen minutes, the full-screen animation starts by itself. Move the mouse to exit. It does not start while the window is minimized.",
+    screensaver_after: "Starts after",
+    screensaver_style: "Animation",
+    screensaver_full: "Full",
+    screensaver_minimal: "Minimal",
+    screensaver_style_hint: "Minimal: a calm, dark background, like a screensaver. Full: the usual effects.",
+    screensaver_exit_hint: "Move the mouse to exit",
+    scratch: "Disc scratch (DJ)",
+    scratch_hint: "Drag the disc in a circle to scratch and move the track forwards and backwards. On release, playback resumes from the new position.",
+    color_theme: "Colour",
+    color_names: ["CP Blue", "Purple", "Green", "Orange", "Pink", "Graphite"],
     show_solo: "Show track only",
     show_playlist: "Show playlist",
     fullscreen: "Full screen with effects",
@@ -337,6 +398,17 @@ struct Settings {
     /// la attiva in Impostazioni).
     crossfade: bool,
     crossfade_secs: f32,
+    /// Salvaschermo: animazione a schermo intero automatica dopo
+    /// inattività del PC (spento di default).
+    screensaver: bool,
+    screensaver_minutes: u32,
+    /// Stile dell'attivazione automatica: true = minimale da
+    /// salvaschermo (default), false = effetti completi di sempre.
+    screensaver_minimal: bool,
+    /// Scratch DJ trascinando il disco (spento di default).
+    scratch: bool,
+    /// Tema colore (indice in ACCENTS, 0 = Azzurro CP).
+    accent: usize,
 }
 
 impl Default for Settings {
@@ -349,6 +421,11 @@ impl Default for Settings {
             repeat: true,
             crossfade: false,
             crossfade_secs: 3.0,
+            screensaver: false,
+            screensaver_minutes: 5,
+            screensaver_minimal: true,
+            scratch: false,
+            accent: 0,
         }
     }
 }
@@ -392,6 +469,22 @@ impl Settings {
                         s.crossfade_secs = v.clamp(1.0, 10.0);
                     }
                 }
+                ("salvaschermo", "no") => s.screensaver = false,
+                ("salvaschermo", "si") => s.screensaver = true,
+                ("salvaschermo_minuti", v) => {
+                    if let Ok(v) = v.parse::<u32>() {
+                        s.screensaver_minutes = nearest_screensaver_minutes(v);
+                    }
+                }
+                ("salvaschermo_stile", "completa") => s.screensaver_minimal = false,
+                ("salvaschermo_stile", "minimale") => s.screensaver_minimal = true,
+                ("scratch", "no") => s.scratch = false,
+                ("scratch", "si") => s.scratch = true,
+                ("colore", v) => {
+                    if let Some(i) = ACCENTS.iter().position(|(slug, _, _)| *slug == v) {
+                        s.accent = i;
+                    }
+                }
                 ("volume", v) => {
                     if let Ok(v) = v.parse::<f32>() {
                         s.volume = v.clamp(0.0, 1.0);
@@ -411,7 +504,7 @@ impl Settings {
             let _ = std::fs::create_dir_all(dir);
         }
         let text = format!(
-            "tema={}\nlingua={}\nplaylist={}\nripeti={}\nvolume={:.2}\ndissolvenza={}\ndissolvenza_secondi={:.0}\n",
+            "tema={}\nlingua={}\nplaylist={}\nripeti={}\nvolume={:.2}\ndissolvenza={}\ndissolvenza_secondi={:.0}\nsalvaschermo={}\nsalvaschermo_minuti={}\nsalvaschermo_stile={}\nscratch={}\ncolore={}\n",
             if self.dark { "scuro" } else { "chiaro" },
             match self.lang {
                 Lang::It => "it",
@@ -422,9 +515,142 @@ impl Settings {
             self.volume,
             if self.crossfade { "si" } else { "no" },
             self.crossfade_secs,
+            if self.screensaver { "si" } else { "no" },
+            self.screensaver_minutes,
+            if self.screensaver_minimal { "minimale" } else { "completa" },
+            if self.scratch { "si" } else { "no" },
+            ACCENTS[self.accent % 6].0,
         );
         let _ = std::fs::write(path, text);
     }
+}
+
+
+// ---------------------------------------------------------------------------
+// Salvaschermo automatico: logica pura + inattività di sistema
+// ---------------------------------------------------------------------------
+
+/// Minuti di inattività proposti in Impostazioni.
+const SCREENSAVER_MINUTES: [u32; 6] = [1, 2, 3, 5, 10, 15];
+
+fn nearest_screensaver_minutes(v: u32) -> u32 {
+    *SCREENSAVER_MINUTES
+        .iter()
+        .min_by_key(|m| m.abs_diff(v))
+        .unwrap_or(&5)
+}
+
+/// Millisecondi di inattività dai contatori tick di Windows (u32 che
+/// gira ogni ~49 giorni): la sottrazione con wraparound resta giusta
+/// anche a cavallo del giro.
+fn idle_ms_from_ticks(now_tick: u32, last_input_tick: u32) -> u32 {
+    now_tick.wrapping_sub(last_input_tick)
+}
+
+/// Il salvaschermo deve partire? Solo se attivo, fuori dallo schermo
+/// intero (manuale o già automatico), finestra non minimizzata,
+/// nessuna finestra modale aperta e inattività raggiunta.
+fn screensaver_due(
+    enabled: bool,
+    idle: Duration,
+    minutes: u32,
+    fullscreen: bool,
+    minimized: bool,
+    modal_open: bool,
+) -> bool {
+    enabled
+        && !fullscreen
+        && !minimized
+        && !modal_open
+        && idle >= Duration::from_secs(u64::from(minutes.max(1)) * 60)
+}
+
+/// Uscita dal salvaschermo automatico: dopo una breve grazia iniziale
+/// (niente uscita immediata), un movimento del mouse oltre la soglia
+/// dall'ancora, un clic o un tasto fanno uscire. `input_seen` è il
+/// segnale di sistema (inattività azzerata: input anche su un altro
+/// schermo o da tastiera).
+fn screensaver_should_exit(
+    since_start: Duration,
+    mouse_moved_px: f32,
+    clicked_or_key: bool,
+    input_seen: bool,
+) -> bool {
+    if since_start < Duration::from_millis(1500) {
+        return false;
+    }
+    mouse_moved_px > 12.0 || clicked_or_key || input_seen
+}
+
+/// Inattività dell'intero PC su Windows: tempo dall'ultimo input
+/// tastiera/mouse in qualsiasi programma (GetLastInputInfo).
+#[cfg(windows)]
+fn system_idle() -> Option<Duration> {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    let ok = unsafe { GetLastInputInfo(&mut info) }.as_bool();
+    if !ok {
+        return None;
+    }
+    let now = unsafe { GetTickCount() };
+    Some(Duration::from_millis(u64::from(idle_ms_from_ticks(
+        now, info.dwTime,
+    ))))
+}
+
+#[cfg(not(windows))]
+fn system_idle() -> Option<Duration> {
+    None
+}
+
+
+/// Secondi di brano per giro completo di scratch (come un 33 giri).
+const SCRATCH_SECS_PER_TURN: f32 = 1.8;
+
+/// Differenza angolare più corta tra due angoli (attraversa ±π).
+fn angle_delta(from: f32, to: f32) -> f32 {
+    let mut d = (to - from) % TAU;
+    if d > std::f32::consts::PI {
+        d -= TAU;
+    } else if d < -std::f32::consts::PI {
+        d += TAU;
+    }
+    d
+}
+
+/// Posizione del brano dopo una rotazione totale della mano, con
+/// limiti a inizio e quasi fine brano (niente salto traccia).
+fn scratch_target(start: Duration, total_delta: f32, duration: Option<Duration>) -> Duration {
+    let secs = start.as_secs_f32() + total_delta / TAU * SCRATCH_SECS_PER_TURN;
+    let max = duration
+        .map(|d| (d.as_secs_f32() - 0.3).max(0.0))
+        .unwrap_or(f32::MAX);
+    Duration::from_secs_f32(secs.clamp(0.0, max))
+}
+
+/// Velocità di riproduzione mentre si trascina: legata alla velocità
+/// della mano (un giro in 1,8 s = velocità normale). All'indietro il
+/// motore non può suonare in reverse: velocità quasi zero e gli
+/// spostamenti indietro si sentono come scrub a scatti, non è audio
+/// inverso vero.
+fn scratch_speed(hand_rad_per_sec: f32) -> f32 {
+    let normal = TAU / SCRATCH_SECS_PER_TURN;
+    (hand_rad_per_sec / normal).clamp(0.05, 3.0)
+}
+
+struct Scratch {
+    last_angle: f32,
+    total_delta: f32,
+    start_played: Duration,
+    start_angle: f32,
+    was_playing: bool,
+    last_move: Instant,
+    last_seek: Instant,
+    velocity: f32,
 }
 
 // ---------------------------------------------------------------------------
@@ -1442,6 +1668,26 @@ impl Player {
         }
     }
 
+    fn set_speed(&mut self, speed: f32) {
+        if let Some(sink) = &self.sink {
+            sink.set_speed(speed);
+        }
+    }
+
+    fn set_paused(&mut self, paused: bool) {
+        if let Some(sink) = &self.sink {
+            if paused {
+                sink.pause();
+            } else {
+                sink.play();
+            }
+        }
+    }
+
+    fn has_sink(&self) -> bool {
+        self.sink.is_some()
+    }
+
     fn toggle(&mut self) {
         // Pausa/ripresa agiscono su entrambi i canali della dissolvenza.
         if let Some(sink) = &self.sink {
@@ -1569,7 +1815,7 @@ fn spawn_update_check(tx: Sender<UpdateState>) {
 /// Funzione pura e multipiattaforma: la usa la bitmap DWM su Windows
 /// ed è coperta da test.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn thumbnail_background(w: u32, h: u32, dark: bool, cover: Option<&[u8]>) -> Vec<u8> {
+fn thumbnail_background(w: u32, h: u32, dark: bool, cover: Option<&[u8]>, accent: (u8, u8, u8)) -> Vec<u8> {
     let (w, h) = (w.max(1), h.max(1));
     if let Some(bytes) = cover {
         if let Ok(img) = image::load_from_memory(bytes) {
@@ -1597,10 +1843,20 @@ fn thumbnail_background(w: u32, h: u32, dark: bool, cover: Option<&[u8]>) -> Vec
         }
     }
     // Senza copertina: gradiente diagonale a tre colori con due aloni.
+    // Gradiente dal colore tema scelto.
+    let (ar, ag, ab) = (accent.0 as f32, accent.1 as f32, accent.2 as f32);
     let stops: [(f32, f32, f32); 3] = if dark {
-        [(16.0, 24.0, 52.0), (64.0, 42.0, 116.0), (12.0, 92.0, 112.0)]
+        [
+            (ar * 0.16, ag * 0.16, ab * 0.22),
+            (ar * 0.42, ag * 0.34, ab * 0.55),
+            (ar * 0.14, ag * 0.38, ab * 0.42),
+        ]
     } else {
-        [(205.0, 226.0, 250.0), (238.0, 214.0, 246.0), (200.0, 240.0, 234.0)]
+        [
+            (255.0 - (255.0 - ar) * 0.22, 255.0 - (255.0 - ag) * 0.22, 255.0 - (255.0 - ab) * 0.22),
+            (255.0 - (255.0 - ar) * 0.38, 255.0 - (255.0 - ag) * 0.38, 255.0 - (255.0 - ab) * 0.38),
+            (255.0 - (255.0 - ar) * 0.28, 255.0 - (255.0 - ag) * 0.28, 255.0 - (255.0 - ab) * 0.28),
+        ]
     };
     let lerp = |a: (f32, f32, f32), b: (f32, f32, f32), t: f32| {
         (
@@ -1692,21 +1948,31 @@ mod thumbnail {
     const WM_DWMSENDICONICLIVEPREVIEWBITMAP: u32 = 0x0326;
 
     /// (titolo, artista, tema scuro, copertina, traccia presente).
-    static INFO: OnceLock<Mutex<(String, String, bool, Option<Vec<u8>>, bool)>> = OnceLock::new();
+    static INFO: OnceLock<Mutex<(String, String, bool, Option<Vec<u8>>, bool, (u8, u8, u8))>> = OnceLock::new();
     static OLD_PROC: AtomicIsize = AtomicIsize::new(0);
     static HWND_RAW: AtomicIsize = AtomicIsize::new(0);
-    /// File inoltrati da una seconda istanza (doppio clic / Apri con
-    /// mentre il programma è già in esecuzione), in attesa nell'interfaccia.
-    static INCOMING: OnceLock<Mutex<Vec<Vec<PathBuf>>>> = OnceLock::new();
-    /// Firma dei messaggi WM_COPYDATA di inoltro file.
+    /// File inoltrati da una seconda istanza (doppio clic / Apri con /
+    /// Aggiungi alla coda mentre il programma è già in esecuzione), in
+    /// attesa nell'interfaccia. Il bool è vero per la coda: quei brani
+    /// vanno in fondo alla playlist senza domande e senza interrompere.
+    static INCOMING: OnceLock<Mutex<Vec<(bool, Vec<PathBuf>)>>> = OnceLock::new();
+    /// Contesto egui per svegliare l'interfaccia quando arriva una coda
+    /// senza portare la finestra in primo piano.
+    static CTX: OnceLock<egui::Context> = OnceLock::new();
+    /// Firme dei messaggi WM_COPYDATA: apertura normale e coda.
     const COPYDATA_MAGIC: usize = 0x4C4D4350; // "LMCP"
+    const COPYDATA_MAGIC_QUEUE: usize = 0x4C4D4351; // "LMCQ"
 
-    fn incoming_slot() -> &'static Mutex<Vec<Vec<PathBuf>>> {
+    pub fn set_ctx(ctx: egui::Context) {
+        let _ = CTX.set(ctx);
+    }
+
+    fn incoming_slot() -> &'static Mutex<Vec<(bool, Vec<PathBuf>)>> {
         INCOMING.get_or_init(|| Mutex::new(Vec::new()))
     }
 
     /// Percorsi arrivati da altre istanze, da gestire nell'interfaccia.
-    pub fn take_incoming() -> Vec<Vec<PathBuf>> {
+    pub fn take_incoming() -> Vec<(bool, Vec<PathBuf>)> {
         incoming_slot()
             .lock()
             .map(|mut q| std::mem::take(&mut *q))
@@ -1762,7 +2028,7 @@ mod thumbnail {
     /// Inoltra i file all'istanza già in esecuzione e la porta in primo
     /// piano. False se la finestra non si trova (istanza appena partita
     /// o già chiusa): in quel caso il chiamante parte normalmente.
-    pub fn forward_to_existing(paths: &[PathBuf]) -> bool {
+    pub fn forward_to_existing(paths: &[PathBuf], queue: bool) -> bool {
         unsafe {
             let mut hwnd = None;
             for _ in 0..40 {
@@ -1785,7 +2051,11 @@ mod thumbnail {
             if !paths.is_empty() {
                 let mut data = encode_paths(paths);
                 let cds = COPYDATASTRUCT {
-                    dwData: COPYDATA_MAGIC,
+                    dwData: if queue {
+                        COPYDATA_MAGIC_QUEUE
+                    } else {
+                        COPYDATA_MAGIC
+                    },
                     cbData: (data.len() * 2) as u32,
                     lpData: data.as_mut_ptr() as *mut core::ffi::c_void,
                 };
@@ -1796,13 +2066,18 @@ mod thumbnail {
                     LPARAM(&cds as *const COPYDATASTRUCT as isize),
                 );
             }
-            let _ = ShowWindow(hwnd, SW_RESTORE);
-            let _ = SetForegroundWindow(hwnd);
+            if !queue {
+                // Apertura normale: finestra in primo piano. Per la
+                // coda no: i brani entrano in fondo in silenzio, anche
+                // con selezione multipla niente finestre a raffica.
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+                let _ = SetForegroundWindow(hwnd);
+            }
             true
         }
     }
 
-    fn info_slot() -> &'static Mutex<(String, String, bool, Option<Vec<u8>>, bool)> {
+    fn info_slot() -> &'static Mutex<(String, String, bool, Option<Vec<u8>>, bool, (u8, u8, u8))> {
         INFO.get_or_init(|| {
             Mutex::new((
                 "Lettore Musicale CP".to_string(),
@@ -1810,6 +2085,7 @@ mod thumbnail {
                 true,
                 None,
                 false,
+                (58, 140, 235),
             ))
         })
     }
@@ -1846,12 +2122,13 @@ mod thumbnail {
         dark: bool,
         cover: Option<Vec<u8>>,
         has_track: bool,
+        accent: (u8, u8, u8),
     ) {
         if let Ok(mut slot) = info_slot().lock() {
-            if *slot == (title.clone(), artist.clone(), dark, cover.clone(), has_track) {
+            if *slot == (title.clone(), artist.clone(), dark, cover.clone(), has_track, accent) {
                 return;
             }
-            *slot = (title, artist, dark, cover, has_track);
+            *slot = (title, artist, dark, cover, has_track, accent);
         }
         let hwnd = HWND_RAW.load(Ordering::SeqCst);
         if hwnd != 0 {
@@ -1868,7 +2145,8 @@ mod thumbnail {
     /// Disegna la bitmap richiesta da DWM: solo titolo e artista, centrati,
     /// su sfondo copertina attenuata o colori sfumati. Niente interfaccia.
     unsafe fn make_bitmap(target_w: i32, target_h: i32) -> Option<HBITMAP> {
-        let (title, artist, dark, cover, has_track) = info_slot().lock().ok()?.clone();
+        let (title, artist, dark, cover, has_track, accent_rgb) =
+            info_slot().lock().ok()?.clone();
         let (tw, th) = (target_w.max(80), target_h.max(50));
 
         let mut info = BITMAPINFO {
@@ -1896,7 +2174,13 @@ mod thumbnail {
         // sfumati. Scriviamo i pixel direttamente nella DIB (BGRA).
         let has_cover = cover.is_some();
         if !bits.is_null() {
-            let bg = super::thumbnail_background(tw as u32, th as u32, dark, cover.as_deref());
+            let bg = super::thumbnail_background(
+                tw as u32,
+                th as u32,
+                dark,
+                cover.as_deref(),
+                accent_rgb,
+            );
             let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (tw * th * 4) as usize);
             for (d, s) in dst.chunks_exact_mut(4).zip(bg.chunks_exact(4)) {
                 d[0] = s[2];
@@ -1906,7 +2190,7 @@ mod thumbnail {
             }
         }
         // Sottile barra di accento in alto.
-        let accent = CreateSolidBrush(rgb(58, 140, 235));
+        let accent = CreateSolidBrush(rgb(accent_rgb.0, accent_rgb.1, accent_rgb.2));
         let bar = RECT {
             left: 0,
             top: 0,
@@ -2109,15 +2393,22 @@ mod thumbnail {
                 // File inoltrati da una seconda istanza: accodali per
                 // l'interfaccia, che chiederà aggiungi o nuova playlist.
                 let cds = &*(lparam.0 as *const COPYDATASTRUCT);
-                if cds.dwData == COPYDATA_MAGIC && !cds.lpData.is_null() && cds.cbData >= 2 {
+                let is_queue = cds.dwData == COPYDATA_MAGIC_QUEUE;
+                if (is_queue || cds.dwData == COPYDATA_MAGIC)
+                    && !cds.lpData.is_null()
+                    && cds.cbData >= 2
+                {
                     let units = std::slice::from_raw_parts(
                         cds.lpData as *const u16,
                         (cds.cbData / 2) as usize,
                     );
                     let paths = decode_paths(units);
                     if !paths.is_empty() {
-                        if let Ok(mut queue) = incoming_slot().lock() {
-                            queue.push(paths);
+                        if let Ok(mut incoming) = incoming_slot().lock() {
+                            incoming.push((is_queue, paths));
+                        }
+                        if let Some(ctx) = CTX.get() {
+                            ctx.request_repaint();
                         }
                     }
                 }
@@ -2158,6 +2449,141 @@ mod thumbnail {
     }
 }
 
+
+// ---------------------------------------------------------------------------
+// Icone abbinate al tema colore (solo Windows, solo per-utente)
+// ---------------------------------------------------------------------------
+
+/// Aggiorna icona dei file audio/playlist associati e dei collegamenti
+/// utente (Desktop e menu Start) con la variante colore installata in
+/// `icons\` accanto all'eseguibile. Solo registro per-utente (HKCU) e
+/// collegamenti dell'utente: niente permessi amministratore, niente
+/// cambio di programma predefinito. Se le icone non ci sono (portable
+/// a singolo file) non tocca nulla. L'icona incorporata nell'eseguibile
+/// resta quella azzurra: cambia solo reinstallando; quella della
+/// finestra/barra applicazioni cambia subito dal programma.
+#[cfg(windows)]
+mod theme_icons {
+    use std::path::PathBuf;
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE,
+        REG_OPTION_NON_VOLATILE, REG_SZ,
+    };
+    use windows::Win32::UI::Shell::{
+        SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST,
+    };
+
+    fn icons_dir() -> Option<PathBuf> {
+        let exe = std::env::current_exe().ok()?;
+        let dir = exe.parent()?.join("icons");
+        dir.is_dir().then_some(dir)
+    }
+
+    fn set_default_icon(progid: &str, icon_path: &std::path::Path) {
+        let subkey = format!("Software\\Classes\\{progid}\\DefaultIcon");
+        let value = format!("{},0", icon_path.display());
+        unsafe {
+            let mut key = HKEY::default();
+            let created = RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                &HSTRING::from(subkey.as_str()),
+                0,
+                PCWSTR::null(),
+                REG_OPTION_NON_VOLATILE,
+                KEY_SET_VALUE,
+                None,
+                &mut key,
+                None,
+            );
+            if created.is_ok() {
+                let wide: Vec<u16> = value.encode_utf16().chain([0]).collect();
+                let bytes = std::slice::from_raw_parts(
+                    wide.as_ptr() as *const u8,
+                    wide.len() * 2,
+                );
+                let _ = RegSetValueExW(key, PCWSTR::null(), 0, REG_SZ, Some(bytes));
+                let _ = RegCloseKey(key);
+            }
+        }
+    }
+
+    /// Aggiorna l'icona di un collegamento .lnk dell'utente via COM.
+    fn set_shortcut_icon(link: &std::path::Path, icon_path: &std::path::Path) {
+        use windows::core::Interface;
+        use windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile,
+            CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+        };
+        use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+        if !link.is_file() {
+            return;
+        }
+        unsafe {
+            let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let result = (|| -> windows::core::Result<()> {
+                let shell_link: IShellLinkW =
+                    CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+                let persist: IPersistFile = shell_link.cast()?;
+                persist.Load(&HSTRING::from(link.to_string_lossy().as_ref()), windows::Win32::System::Com::STGM(0))?;
+                shell_link.SetIconLocation(
+                    &HSTRING::from(icon_path.to_string_lossy().as_ref()),
+                    0,
+                )?;
+                persist.Save(&HSTRING::from(link.to_string_lossy().as_ref()), true)?;
+                Ok(())
+            })();
+            let _ = result;
+            if init.is_ok() {
+                CoUninitialize();
+            }
+        }
+    }
+
+    pub fn apply(accent_idx: usize) {
+        let Some(dir) = icons_dir() else {
+            return; // portable: niente icone installate, niente registro
+        };
+        let slug = super::ACCENTS[accent_idx % 6].0;
+        let file_icon = dir.join(format!("file-{slug}.ico"));
+        let app_icon = dir.join(format!("app-{slug}.ico"));
+        if !file_icon.is_file() || !app_icon.is_file() {
+            return;
+        }
+        set_default_icon("LettoreMusicaleCP.audio", &file_icon);
+        set_default_icon("LettoreMusicaleCP.playlist", &file_icon);
+        // Collegamenti dell'utente: Desktop e menu Start.
+        let mut links = Vec::new();
+        if let Some(profile) = std::env::var_os("USERPROFILE") {
+            links.push(
+                PathBuf::from(&profile)
+                    .join("Desktop")
+                    .join("Lettore Musicale CP.lnk"),
+            );
+        }
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            let programs = PathBuf::from(appdata)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Start Menu")
+                .join("Programs");
+            links.push(
+                programs
+                    .join("Lettore Musicale CP")
+                    .join("Lettore Musicale CP.lnk"),
+            );
+            links.push(programs.join("Lettore Musicale CP.lnk"));
+        }
+        for link in links {
+            set_shortcut_icon(&link, &app_icon);
+        }
+        // Esplora file: aggiorna le icone subito.
+        unsafe {
+            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Tema e stile
 // ---------------------------------------------------------------------------
@@ -2178,7 +2604,8 @@ fn muted(dark: bool) -> Color32 {
     }
 }
 
-fn apply_style(ctx: &egui::Context, dark: bool) {
+fn apply_style(ctx: &egui::Context, dark: bool, accent_idx: usize) {
+    set_accent_idx(accent_idx);
     let mut style = (*ctx.style()).clone();
     let mut v = if dark {
         egui::Visuals::dark()
@@ -2202,9 +2629,9 @@ fn apply_style(ctx: &egui::Context, dark: bool) {
     } else {
         Color32::from_rgb(224, 228, 235)
     };
-    v.selection.bg_fill = ACCENT;
+    v.selection.bg_fill = accent();
     v.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
-    v.hyperlink_color = ACCENT;
+    v.hyperlink_color = accent();
     v.window_rounding = Rounding::same(14.0);
     v.menu_rounding = Rounding::same(10.0);
     v.window_shadow = egui::epaint::Shadow {
@@ -2236,7 +2663,7 @@ fn apply_style(ctx: &egui::Context, dark: bool) {
             Stroke::new(1.0_f32, Color32::from_rgb(168, 179, 196));
         v.widgets.hovered.bg_stroke =
             Stroke::new(1.0_f32, Color32::from_rgb(138, 153, 175));
-        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT_DEEP);
+        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, accent_deep());
         v.widgets.open.bg_stroke =
             Stroke::new(1.0_f32, Color32::from_rgb(138, 153, 175));
     }
@@ -2298,7 +2725,7 @@ fn icon_button(
         fg = Color32::WHITE;
     }
     let bg = if active {
-        ACCENT
+        accent()
     } else if enabled && resp.hovered() {
         ui.visuals().widgets.hovered.weak_bg_fill
     } else {
@@ -2311,7 +2738,7 @@ fn icon_button(
         // Linea sottile sul tema chiaro, delicata ma visibile;
         // più marcata al passaggio del mouse, attenuata se disabilitato.
         let outline = if active {
-            ACCENT_DEEP
+            accent_deep()
         } else if !enabled {
             Color32::from_rgba_unmultiplied(168, 179, 196, 110)
         } else if resp.hovered() {
@@ -2442,11 +2869,11 @@ fn play_button_sized(
     };
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), sense);
     let fill = if !enabled {
-        ACCENT.gamma_multiply(0.35)
+        accent().gamma_multiply(0.35)
     } else if resp.hovered() {
-        ACCENT_DEEP
+        accent_deep()
     } else {
-        ACCENT
+        accent()
     };
     let p = ui.painter();
     p.circle_filled(rect.center() + Vec2::new(0.0, 2.0), size * 0.5, Color32::from_black_alpha(50));
@@ -2455,7 +2882,7 @@ fn play_button_sized(
         p.circle_stroke(
             rect.center(),
             size * 0.5 - 0.5,
-            Stroke::new(1.0_f32, ACCENT_DEEP.gamma_multiply(0.75)),
+            Stroke::new(1.0_f32, accent_deep().gamma_multiply(0.75)),
         );
     }
     let c = rect.center();
@@ -2503,9 +2930,9 @@ fn seek_bar(
     );
     p.rect_filled(bar, Rounding::same(4.0), track_bg);
     let filled = Rect::from_min_size(bar.min, Vec2::new(bar.width() * shown, bar.height()));
-    p.rect_filled(filled, Rounding::same(4.0), ACCENT);
+    p.rect_filled(filled, Rounding::same(4.0), accent());
     let handle = egui::pos2(bar.min.x + bar.width() * shown, bar.center().y);
-    p.circle_filled(handle, if hot { 7.0 } else { 5.0 }, ACCENT);
+    p.circle_filled(handle, if hot { 7.0 } else { 5.0 }, accent());
     p.circle_filled(handle, if hot { 3.0 } else { 2.0 }, Color32::WHITE);
 
     let mut dragging = drag_now;
@@ -2565,6 +2992,30 @@ struct App {
     sized_for: Option<(usize, bool)>,
     /// Schermata a schermo intero con effetti (disco in alto a sinistra).
     fullscreen: bool,
+    /// Vero se lo schermo intero è partito da solo (salvaschermo):
+    /// muovendo il mouse si esce. Quello manuale resta come prima.
+    fullscreen_auto: bool,
+    /// Stile scelto all'entrata automatica: true = minimale.
+    auto_minimal: bool,
+    /// Istante di entrata nel salvaschermo (grazia iniziale).
+    auto_since: Option<Instant>,
+    /// Posizione del mouse all'entrata: soglia di movimento per uscire.
+    auto_anchor: Option<egui::Pos2>,
+    /// Tempo lento dell'animazione minimale: avanza sempre in
+    /// salvaschermo, anche in pausa (deriva lentissima).
+    saver_time: f32,
+    /// Ultima attività vista nella finestra (ripiego non-Windows).
+    last_window_activity: Instant,
+    /// Geometria del disco disegnato (finestra o schermo intero
+    /// manuale), per lo scratch con mouse/tocco.
+    disc_center: Option<egui::Pos2>,
+    disc_radius: f32,
+    scratch: Option<Scratch>,
+    /// Brani arrivati con «Aggiungi alla coda» in attesa di raggruppamento:
+    /// Esplora file invoca il programma una volta per file selezionato,
+    /// si aspetta una breve quiete e si aggiungono tutti in ordine.
+    pending_queue: Vec<PathBuf>,
+    pending_queue_since: Option<Instant>,
     /// Tempo degli effetti: avanza solo mentre la musica suona, così in
     /// pausa disco ed effetti si fermano insieme.
     fx_time: f32,
@@ -2579,12 +3030,19 @@ struct App {
     /// Ultima chiave inviata alla mini anteprima barra applicazioni:
     /// si aggiorna solo quando cambiano brano, tema o lingua.
     #[cfg_attr(not(windows), allow(dead_code))]
-    thumb_key: Option<(Option<usize>, String, bool, Lang)>,
+    thumb_key: Option<(Option<usize>, String, bool, Lang, usize)>,
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let settings = Settings::load();
+        set_accent_idx(settings.accent);
+        cc.egui_ctx
+            .send_viewport_cmd(egui::ViewportCommand::Icon(Some(std::sync::Arc::new(
+                disc_icon(256, ACCENTS[settings.accent % 6].1),
+            ))));
+        #[cfg(windows)]
+        theme_icons::apply(settings.accent);
         let (player, init_error) = match Player::new(settings.volume) {
             Ok(p) => (Some(p), None),
             Err(e) => (None, Some(e)),
@@ -2592,6 +3050,7 @@ impl App {
 
         #[cfg(windows)]
         {
+            thumbnail::set_ctx(cc.egui_ctx.clone());
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             if let Ok(handle) = cc.window_handle() {
                 if let RawWindowHandle::Win32(win32) = handle.as_raw() {
@@ -2624,6 +3083,17 @@ impl App {
             update_rx: None,
             sized_for: None,
             fullscreen: false,
+            fullscreen_auto: false,
+            auto_minimal: true,
+            auto_since: None,
+            auto_anchor: None,
+            saver_time: 0.0,
+            last_window_activity: Instant::now(),
+            disc_center: None,
+            disc_radius: 0.0,
+            scratch: None,
+            pending_queue: Vec::new(),
+            pending_queue_since: None,
             fx_time: 0.0,
             cover_palette: Vec::new(),
             stopped: false,
@@ -2659,13 +3129,66 @@ impl App {
     }
 
     fn open_from_args(&mut self) {
-        let paths: Vec<PathBuf> = std::env::args_os()
-            .skip(1)
-            .map(PathBuf::from)
-            .filter(|p| p.is_file() || p.is_dir())
-            .collect();
-        if !paths.is_empty() {
+        let (queue, paths) = parse_cli_args();
+        if paths.is_empty() {
+            return;
+        }
+        if queue {
+            // Programma chiuso + coda: si apre con i brani in coda,
+            // primo brano selezionato e pronto in pausa (Play parte).
+            self.queue_add(paths);
+        } else {
             self.add_paths(paths);
+        }
+    }
+
+    /// «Aggiungi alla coda»: brani in fondo alla playlist attuale,
+    /// senza interrompere quello in riproduzione e senza domande.
+    /// Playlist .m3u/.m3u8 e cartelle vengono espanse. Se non c'è un
+    /// brano corrente, il primo aggiunto viene selezionato pronto in
+    /// pausa, senza partire a sorpresa.
+    fn queue_add(&mut self, paths: Vec<PathBuf>) {
+        let mut audio = Vec::new();
+        let mut playlists = Vec::new();
+        let mut unsupported = 0usize;
+        expand_paths(paths, &mut audio, &mut playlists, &mut unsupported);
+        for playlist in &playlists {
+            if let Ok(entries) = parse_playlist_file(playlist) {
+                let mut more = Vec::new();
+                let mut nested = Vec::new();
+                expand_paths(entries, &mut more, &mut nested, &mut unsupported);
+                audio.extend(more);
+            }
+        }
+        if audio.is_empty() {
+            if unsupported > 0 {
+                let t = self.tr();
+                self.set_message(
+                    t.unsupported_ignored.replace("{n}", &unsupported.to_string()),
+                    true,
+                );
+            }
+            return;
+        }
+        let before = self.tracks.len();
+        for path in audio {
+            self.tracks.push(read_track(path));
+        }
+        if self.current.is_none() {
+            self.current = Some(before);
+            self.cover_for = None;
+            self.stopped = true;
+            if let Some(pl) = self.player.as_mut() {
+                pl.played = Duration::ZERO;
+                pl.duration = self.tracks[before].duration;
+            }
+        }
+        if unsupported > 0 {
+            let t = self.tr();
+            self.set_message(
+                t.unsupported_ignored.replace("{n}", &unsupported.to_string()),
+                true,
+            );
         }
     }
 
@@ -2960,6 +3483,128 @@ impl App {
             let path = self.tracks[idx].path.clone();
             let text = self.error_text(e, Some(&path));
             self.set_message(text, true);
+        }
+    }
+
+    /// Scratch DJ: trascinando il disco in cerchio la posizione del
+    /// brano segue la mano (un giro ≈ 1,8 s). Mentre trascini, la
+    /// velocità di riproduzione segue la mano (pitch che si piega);
+    /// all'indietro il motore non suona in reverse, quindi si sente
+    /// uno scrub a scatti mentre la posizione torna indietro: è
+    /// un'approssimazione, non audio inverso vero. Al rilascio si
+    /// riprende normale, o resta in pausa se era in pausa.
+    fn handle_scratch(&mut self, ctx: &egui::Context) {
+        let modal_open = self.show_settings || self.show_info || self.pending_open.is_some();
+        if !self.settings.scratch || self.fullscreen_auto || modal_open {
+            if self.scratch.take().is_some() {
+                if let Some(pl) = self.player.as_mut() {
+                    pl.set_speed(1.0);
+                }
+            }
+            return;
+        }
+        let (pos, pressed, released, down) = ctx.input(|i| {
+            (
+                i.pointer.latest_pos(),
+                i.pointer.primary_pressed(),
+                i.pointer.primary_released(),
+                i.pointer.primary_down(),
+            )
+        });
+        let over_disc = match (self.disc_center, pos) {
+            (Some(c), Some(p)) => c.distance(p) <= self.disc_radius,
+            _ => false,
+        };
+        if self.scratch.is_none() {
+            if over_disc {
+                ctx.set_cursor_icon(egui::CursorIcon::Grab);
+            }
+            if pressed && over_disc && self.current.is_some() {
+                if let (Some(c), Some(p)) = (self.disc_center, pos) {
+                    let was_playing =
+                        self.player.as_ref().map_or(false, |pl| pl.is_playing());
+                    if let Some(pl) = self.player.as_mut() {
+                        // Dissolvenza in corso chiusa pulita.
+                        pl.finish_fade();
+                    }
+                    let start_played = self
+                        .player
+                        .as_ref()
+                        .map(|pl| pl.played)
+                        .unwrap_or(Duration::ZERO);
+                    self.scratch = Some(Scratch {
+                        last_angle: (p.y - c.y).atan2(p.x - c.x),
+                        total_delta: 0.0,
+                        start_played,
+                        start_angle: self.angle,
+                        was_playing,
+                        last_move: Instant::now(),
+                        last_seek: Instant::now() - Duration::from_secs(1),
+                        velocity: 0.0,
+                    });
+                }
+            }
+            return;
+        }
+        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        ctx.request_repaint();
+        let now = Instant::now();
+        let mut target = None;
+        if let (Some(sc), Some(c), Some(p)) = (self.scratch.as_mut(), self.disc_center, pos) {
+            // Vicino al centro l'angolo è instabile: ignora.
+            if c.distance(p) > 14.0 {
+                let ang = (p.y - c.y).atan2(p.x - c.x);
+                let delta = angle_delta(sc.last_angle, ang);
+                sc.last_angle = ang;
+                let dt = now.duration_since(sc.last_move).as_secs_f32().max(0.001);
+                sc.last_move = now;
+                if delta.abs() > 0.0005 {
+                    sc.total_delta += delta;
+                    let inst = delta / dt;
+                    sc.velocity = sc.velocity * 0.6 + inst * 0.4;
+                }
+            }
+            // Mano ferma: la velocità decade, il suono rallenta.
+            let idle_dt = now.duration_since(sc.last_move).as_secs_f32();
+            if idle_dt > 0.03 {
+                sc.velocity *= (-idle_dt * 6.0).exp();
+            }
+            self.angle = sc.start_angle + sc.total_delta;
+            let duration = self.player.as_ref().and_then(|pl| pl.duration);
+            let t = scratch_target(sc.start_played, sc.total_delta, duration);
+            target = Some(t);
+            if let Some(pl) = self.player.as_mut() {
+                pl.played = t;
+                if sc.was_playing {
+                    pl.set_speed(scratch_speed(sc.velocity));
+                }
+                // Scrub: salti frequenti ma non a ogni fotogramma.
+                if now.duration_since(sc.last_seek) >= Duration::from_millis(90)
+                    && pl.has_sink()
+                {
+                    sc.last_seek = now;
+                    let _ = pl.try_seek(t);
+                    if sc.was_playing {
+                        pl.set_speed(scratch_speed(sc.velocity));
+                    }
+                }
+            }
+        }
+        if released || !down {
+            if let Some(sc) = self.scratch.take() {
+                let duration = self.player.as_ref().and_then(|pl| pl.duration);
+                let t = target
+                    .unwrap_or_else(|| scratch_target(sc.start_played, sc.total_delta, duration));
+                if let Some(pl) = self.player.as_mut() {
+                    pl.set_speed(1.0);
+                }
+                self.seek(t);
+                if let Some(pl) = self.player.as_mut() {
+                    pl.set_speed(1.0);
+                    // Da pausa resta in pausa alla nuova posizione.
+                    pl.set_paused(!sc.was_playing);
+                }
+            }
         }
     }
 
@@ -3269,9 +3914,10 @@ fn draw_vinyl(
     size: f32,
     dark: bool,
     cover: Option<&egui::TextureHandle>,
-) {
+) -> (egui::Pos2, f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     draw_vinyl_at(ui.painter(), rect.center(), size, angle, dark, cover);
+    (rect.center(), size * 0.5)
 }
 
 fn draw_vinyl_at(
@@ -3342,7 +3988,7 @@ fn draw_vinyl_at(
 
     // Cerchio centrale ben visibile, come il centro/etichetta dei dischi
     // di una volta: stessa misura, stessi anelli, con o senza copertina.
-    p.circle_filled(c, label_r, ACCENT);
+    p.circle_filled(c, label_r, accent());
     p.circle_stroke(
         c,
         label_r,
@@ -3412,7 +4058,13 @@ fn modal(
                         );
                     });
                     ui.add_space(8.0);
-                    add_contents(ui);
+                    // Contenuti lunghi (Impostazioni): scorrono dentro
+                    // la finestra invece di uscire sopra/sotto.
+                    let max_h = (ctx.screen_rect().height() - 110.0).max(180.0);
+                    egui::ScrollArea::vertical().id_salt("impostazioni-scroll")
+                        .max_height(max_h)
+                        .auto_shrink([false, true])
+                        .show(ui, add_contents);
                 });
         });
     open
@@ -3454,7 +4106,7 @@ fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, options: &
             };
             let button = egui::Button::new(text)
                 .fill(if selected {
-                    ACCENT
+                    accent()
                 } else {
                     ui.visuals().widgets.inactive.weak_bg_fill
                 })
@@ -3472,8 +4124,37 @@ fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, options: &
 
 impl App {
     fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool) {
+        // Schermo intero manuale (pulsante/F11) o uscita: mai in
+        // modalità salvaschermo, così muovere il mouse non lo chiude.
         self.fullscreen = on;
+        self.fullscreen_auto = false;
+        self.auto_since = None;
+        self.auto_anchor = None;
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
+        ctx.request_repaint();
+    }
+
+    /// Entrata automatica del salvaschermo dopo inattività del PC.
+    fn enter_screensaver(&mut self, ctx: &egui::Context) {
+        self.fullscreen = true;
+        self.fullscreen_auto = true;
+        self.auto_minimal = self.settings.screensaver_minimal;
+        self.auto_since = Some(Instant::now());
+        self.auto_anchor = ctx.input(|i| i.pointer.latest_pos());
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+        ctx.request_repaint();
+    }
+
+    /// Uscita dal salvaschermo: torna la finestra di prima, musica,
+    /// posizione, playlist e volume intatti. L'inattività riparte da
+    /// zero perché il mouse si è mosso.
+    fn exit_screensaver(&mut self, ctx: &egui::Context) {
+        self.fullscreen = false;
+        self.fullscreen_auto = false;
+        self.auto_since = None;
+        self.auto_anchor = None;
+        self.last_window_activity = Instant::now();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
         ctx.request_repaint();
     }
 
@@ -3502,7 +4183,7 @@ impl App {
                 let fx = self.fx_time;
                 let palette: Vec<Color32> = if self.cover_palette.is_empty() {
                     vec![
-                        ACCENT,
+                        accent(),
                         Color32::from_rgb(45, 190, 200),
                         Color32::from_rgb(140, 95, 240),
                         Color32::from_rgb(235, 95, 160),
@@ -3555,6 +4236,8 @@ impl App {
                         ),
                     );
                 }
+                self.disc_center = Some(disc_c);
+                self.disc_radius = disc * 0.5;
                 draw_vinyl_at(&p, disc_c, disc, self.angle, dark, self.cover_tex.as_ref());
 
                 // Onda leggera a metà schermo.
@@ -3789,26 +4472,125 @@ impl App {
                             }
                         });
                         if let Some(msg) = &self.message {
-                            let color = if self.message_error { ERROR } else { ACCENT };
+                            let color = if self.message_error { ERROR } else { accent() };
                             ui.colored_label(color, msg);
                         }
                     });
                 });
             });
     }
+
+    /// Animazione minimale da salvaschermo: sfondo scuro e calmo,
+    /// pochi aloni lentissimi dai colori della copertina, disco e
+    /// titolo discreti che derivano piano (niente elementi fissi
+    /// luminosi), circa 15 aggiornamenti al secondo. Si esce muovendo
+    /// il mouse: niente comandi da premere.
+    fn minimal_screensaver_ui(&mut self, ctx: &egui::Context) {
+        let t = self.tr();
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(Color32::from_rgb(5, 6, 10)))
+            .show(ctx, |ui| {
+                let rect = ui.max_rect();
+                let p = ui.painter().clone();
+                let st = self.saver_time;
+                let palette: Vec<Color32> = if self.cover_palette.is_empty() {
+                    vec![
+                        accent(),
+                        Color32::from_rgb(45, 140, 160),
+                        Color32::from_rgb(110, 80, 190),
+                    ]
+                } else {
+                    self.cover_palette.clone()
+                };
+                let col = |i: usize, alpha: u8| {
+                    let c = palette[i % palette.len()];
+                    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), alpha)
+                };
+                let min_dim = rect.width().min(rect.height());
+
+                // Tre aloni appena visibili, lentissimi.
+                for i in 0..3 {
+                    let fi = i as f32;
+                    let cx = rect.left()
+                        + rect.width() * (0.5 + 0.30 * (st * 0.021 + fi * 2.1).sin());
+                    let cy = rect.top()
+                        + rect.height() * (0.5 + 0.26 * (st * 0.017 + fi * 2.9).cos());
+                    let base_r = min_dim * (0.30 + 0.05 * fi);
+                    for (k, alpha) in [(1.0, 5u8), (0.7, 6), (0.45, 7)] {
+                        p.circle_filled(egui::pos2(cx, cy), base_r * k, col(i, alpha));
+                    }
+                }
+
+                // Gruppo disco + titolo che deriva piano intorno al
+                // centro (pochi pixel, in minuti): niente resta fermo
+                // e luminoso nello stesso punto.
+                let drift = Vec2::new(
+                    (st * 0.013).sin() * min_dim * 0.022,
+                    (st * 0.011).cos() * min_dim * 0.018,
+                );
+                let disc = (min_dim * 0.36).clamp(150.0, 360.0);
+                let disc_c = rect.center() + drift + Vec2::new(0.0, -disc * 0.16);
+                self.disc_center = None;
+                draw_vinyl_at(&p, disc_c, disc, self.angle, true, self.cover_tex.as_ref());
+
+                let title = self.title();
+                p.text(
+                    disc_c + Vec2::new(0.0, disc * 0.5 + 34.0),
+                    Align2::CENTER_CENTER,
+                    &title,
+                    FontId::proportional(24.0),
+                    Color32::from_rgba_unmultiplied(235, 238, 245, 205),
+                );
+                if let Some(a) = self.artist() {
+                    p.text(
+                        disc_c + Vec2::new(0.0, disc * 0.5 + 64.0),
+                        Align2::CENTER_CENTER,
+                        &a,
+                        FontId::proportional(16.0),
+                        Color32::from_rgba_unmultiplied(190, 198, 214, 170),
+                    );
+                }
+                p.text(
+                    egui::pos2(rect.center().x, rect.bottom() - 26.0),
+                    Align2::CENTER_CENTER,
+                    t.screensaver_exit_hint,
+                    FontId::proportional(13.0),
+                    Color32::from_rgba_unmultiplied(160, 168, 184, 110),
+                );
+            });
+    }
 }
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        apply_style(ctx, self.settings.dark);
+        apply_style(ctx, self.settings.dark, self.settings.accent);
 
         // File aperti mentre il programma è già in esecuzione (seconda
         // istanza inoltrata qui): porta la finestra davanti e chiedi
         // aggiungi alla playlist attuale o nuova playlist.
         #[cfg(windows)]
-        for paths in thumbnail::take_incoming() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-            self.request_external_open(paths);
+        for (queue, paths) in thumbnail::take_incoming() {
+            if queue {
+                // Raggruppa le invocazioni ravvicinate della selezione
+                // multipla: si aggiunge tutto insieme dopo una breve
+                // quiete, in ordine, senza finestre a raffica.
+                self.pending_queue.extend(paths);
+                self.pending_queue_since = Some(Instant::now());
+            } else {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                self.request_external_open(paths);
+            }
+        }
+        if let Some(since) = self.pending_queue_since {
+            if since.elapsed() >= Duration::from_millis(600) {
+                self.pending_queue_since = None;
+                let batch = dedup_queue_batch(std::mem::take(&mut self.pending_queue));
+                if !batch.is_empty() {
+                    self.queue_add(batch);
+                }
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
         }
         let dark = self.settings.dark;
 
@@ -3832,10 +4614,16 @@ impl eframe::App for App {
                 ),
                 None => (self.tr().app_name.to_string(), String::new(), None, false),
             };
-            let key = (self.current, title.clone(), dark, self.settings.lang);
+            let key = (
+                self.current,
+                title.clone(),
+                dark,
+                self.settings.lang,
+                self.settings.accent,
+            );
             if self.thumb_key.as_ref() != Some(&key) {
                 self.thumb_key = Some(key);
-                thumbnail::set_info(title, artist, dark, cover, has_track);
+                thumbnail::set_info(title, artist, dark, cover, has_track, accent_rgb());
             }
         }
 
@@ -3895,7 +4683,7 @@ impl eframe::App for App {
         self.last_frame = now;
 
         let playing = self.player.as_ref().map_or(false, |p| p.is_playing());
-        if playing {
+        if playing && self.scratch.is_none() {
             self.angle = (self.angle + dt * SPIN_SPEED) % TAU;
             self.fx_time += dt;
             if let Some(p) = self.player.as_mut() {
@@ -3905,27 +4693,124 @@ impl eframe::App for App {
             self.maybe_start_crossfade();
             if self.fullscreen {
                 // Effetti leggeri: circa 30 aggiornamenti al secondo
-                // bastano e non impegnano GPU/CPU.
-                ctx.request_repaint_after(Duration::from_millis(33));
+                // bastano e non impegnano GPU/CPU; la minimale da
+                // salvaschermo ne fa circa 15.
+                let ms = if self.fullscreen_auto && self.auto_minimal {
+                    66
+                } else {
+                    33
+                };
+                ctx.request_repaint_after(Duration::from_millis(ms));
             } else {
                 ctx.request_repaint();
             }
         }
 
+        // Salvaschermo automatico: entrata dopo inattività del PC,
+        // uscita muovendo il mouse. Lo schermo intero manuale non
+        // viene toccato da questa logica.
+        let mut saver_exited = false;
+        {
+            let pointer_pos = ctx.input(|i| i.pointer.latest_pos());
+            let clicked_or_key = ctx.input(|i| {
+                i.pointer.any_click()
+                    || i.events.iter().any(|e| {
+                        matches!(
+                            e,
+                            egui::Event::Key { pressed: true, .. } | egui::Event::Text(_)
+                        )
+                    })
+            });
+            let window_activity = ctx.input(|i| {
+                i.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        egui::Event::PointerMoved(_)
+                            | egui::Event::PointerButton { .. }
+                            | egui::Event::Key { pressed: true, .. }
+                            | egui::Event::Text(_)
+                            | egui::Event::MouseWheel { .. }
+                    )
+                })
+            });
+            if window_activity {
+                self.last_window_activity = now;
+            }
+            // Windows: inattività di tutto il PC. Altrove: ripiego
+            // sull'inattività dentro la finestra.
+            let idle = system_idle()
+                .unwrap_or_else(|| now.duration_since(self.last_window_activity));
+            if self.fullscreen_auto {
+                self.saver_time += dt.min(0.25);
+                if self.auto_anchor.is_none() {
+                    self.auto_anchor = pointer_pos;
+                }
+                let moved = match (self.auto_anchor, pointer_pos) {
+                    (Some(a), Some(b)) => a.distance(b),
+                    _ => 0.0,
+                };
+                let since = self
+                    .auto_since
+                    .map(|t| now.duration_since(t))
+                    .unwrap_or(Duration::ZERO);
+                // Input visto dal sistema (mouse anche su un altro
+                // schermo, tastiera): l'inattività si è azzerata.
+                let input_seen = system_idle().is_some_and(|d| d < Duration::from_secs(2));
+                if screensaver_should_exit(since, moved, clicked_or_key, input_seen) {
+                    self.exit_screensaver(ctx);
+                    saver_exited = true;
+                } else {
+                    // Anche in pausa: controllo leggero per l'uscita.
+                    ctx.request_repaint_after(Duration::from_millis(
+                        if self.auto_minimal { 66 } else { 100 },
+                    ));
+                }
+            } else if self.settings.screensaver && !self.fullscreen {
+                let minimized =
+                    ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+                let modal_open =
+                    self.show_settings || self.show_info || self.pending_open.is_some();
+                if screensaver_due(
+                    true,
+                    idle,
+                    self.settings.screensaver_minutes,
+                    self.fullscreen,
+                    minimized,
+                    modal_open,
+                ) {
+                    self.enter_screensaver(ctx);
+                } else if !playing {
+                    // Controllo inattività una volta al secondo.
+                    ctx.request_repaint_after(Duration::from_secs(1));
+                }
+            }
+        }
+
+        self.handle_scratch(ctx);
+
         // Schermo intero: Esc esce, F11 entra/esce.
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.fullscreen {
+        if !saver_exited
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+            && self.fullscreen
+        {
             self.set_fullscreen(ctx, false);
         }
-        if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+        if !saver_exited && ctx.input(|i| i.key_pressed(egui::Key::F11)) {
             let on = !self.fullscreen;
             self.set_fullscreen(ctx, on);
         }
 
-        if self.current.is_some() && self.player.as_ref().map_or(false, |p| p.is_finished()) {
+        if self.scratch.is_none()
+            && self.current.is_some()
+            && self.player.as_ref().map_or(false, |p| p.is_finished())
+        {
             self.advance();
         }
 
-        if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+        if !saver_exited
+            && self.scratch.is_none()
+            && ctx.input(|i| i.key_pressed(egui::Key::Space))
+        {
             self.play_pause();
         }
 
@@ -3940,7 +4825,11 @@ impl eframe::App for App {
         }
 
         if self.fullscreen {
-            self.fullscreen_ui(ctx, dark);
+            if self.fullscreen_auto && self.auto_minimal {
+                self.minimal_screensaver_ui(ctx);
+            } else {
+                self.fullscreen_ui(ctx, dark);
+            }
         } else {
         egui::TopBottomPanel::top("top")
             .frame(egui::Frame::none().inner_margin(egui::Margin::symmetric(10.0, 3.0)))
@@ -3950,7 +4839,7 @@ impl eframe::App for App {
                         RichText::new(self.tr().app_name)
                             .strong()
                             .size(15.0)
-                            .color(ACCENT),
+                            .color(accent()),
                     );
                     ui.separator();
                     ui.menu_button(self.tr().menu_file, |ui| {
@@ -4080,7 +4969,7 @@ impl eframe::App for App {
                                     Sense::click(),
                                 );
                                 let bg = if selected {
-                                    ACCENT.gamma_multiply(if dark { 0.32 } else { 0.18 })
+                                    accent().gamma_multiply(if dark { 0.32 } else { 0.18 })
                                 } else if resp.hovered() {
                                     ui.visuals().widgets.hovered.weak_bg_fill
                                 } else {
@@ -4095,7 +4984,7 @@ impl eframe::App for App {
                                             Vec2::new(3.0, row_h - 12.0),
                                         ),
                                         Rounding::same(2.0),
-                                        ACCENT,
+                                        accent(),
                                     );
                                 }
                                 let title = self.track_title(i);
@@ -4118,7 +5007,7 @@ impl eframe::App for App {
                                     Align2::LEFT_TOP,
                                     &title,
                                     FontId::proportional(13.0),
-                                    if selected { ACCENT } else { text_color },
+                                    if selected { accent() } else { text_color },
                                 );
                                 if !subtitle.is_empty() {
                                     let subtitle = truncate_to_width(
@@ -4178,7 +5067,10 @@ impl eframe::App for App {
                 let size = (avail - 188.0)
                     .min(ui.available_width() - 16.0)
                     .clamp(104.0, 258.0);
-                draw_vinyl(ui, self.angle, size, dark, self.cover_tex.as_ref());
+                let (c, r) =
+                    draw_vinyl(ui, self.angle, size, dark, self.cover_tex.as_ref());
+                self.disc_center = Some(c);
+                self.disc_radius = r;
 
                 ui.add_space(8.0);
                 // Titolo e artista su tutta la larghezza disponibile: si
@@ -4301,7 +5193,7 @@ impl eframe::App for App {
 
                 ui.add_space(4.0);
                 if let Some(msg) = &self.message {
-                    let color = if self.message_error { ERROR } else { ACCENT };
+                    let color = if self.message_error { ERROR } else { accent() };
                     ui.colored_label(color, msg);
                 }
                 if let Some(err) = self.init_error {
@@ -4325,6 +5217,56 @@ impl eframe::App for App {
                         &mut self.settings.dark,
                         &[(true, t.theme_dark), (false, t.theme_light)],
                     );
+                    ui.add_space(10.0);
+                    ui.label(RichText::new(t.color_theme).size(15.0).strong());
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        for (i, (_, (r, g, b), _)) in ACCENTS.iter().enumerate() {
+                            let (rect, resp) = ui.allocate_exact_size(
+                                Vec2::splat(34.0),
+                                Sense::click(),
+                            );
+                            let p = ui.painter();
+                            p.circle_filled(
+                                rect.center(),
+                                12.0,
+                                Color32::from_rgb(*r, *g, *b),
+                            );
+                            if self.settings.accent == i {
+                                p.circle_stroke(
+                                    rect.center(),
+                                    15.0,
+                                    Stroke::new(2.0_f32, ui.visuals().text_color()),
+                                );
+                            } else if resp.hovered() {
+                                p.circle_stroke(
+                                    rect.center(),
+                                    15.0,
+                                    Stroke::new(1.0_f32, ui.visuals().weak_text_color()),
+                                );
+                            }
+                            if resp
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(t.color_names[i])
+                                .clicked()
+                                && self.settings.accent != i
+                            {
+                                self.settings.accent = i;
+                                changed = true;
+                                set_accent_idx(i);
+                                // Icona finestra subito abbinata.
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Icon(
+                                    Some(std::sync::Arc::new(disc_icon(
+                                        256,
+                                        ACCENTS[i].1,
+                                    ))),
+                                ));
+                                // Icone file/collegamenti su Windows.
+                                #[cfg(windows)]
+                                theme_icons::apply(i);
+                            }
+                        }
+                    });
                     ui.add_space(12.0);
                     ui.separator();
                     ui.add_space(10.0);
@@ -4367,6 +5309,70 @@ impl eframe::App for App {
                             }
                         });
                     });
+                    ui.add_space(12.0);
+                    ui.separator();
+                    ui.add_space(10.0);
+                    if ui
+                        .checkbox(
+                            &mut self.settings.screensaver,
+                            RichText::new(t.screensaver).size(15.0).strong(),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                        // L'inattività conta da adesso: niente entrata
+                        // immediata appena attivato.
+                        self.last_window_activity = Instant::now();
+                    }
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(t.screensaver_hint).small().weak());
+                    ui.add_space(6.0);
+                    ui.add_enabled_ui(self.settings.screensaver, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(t.screensaver_after).size(14.0));
+                            for m in SCREENSAVER_MINUTES {
+                                if ui
+                                    .selectable_label(
+                                        self.settings.screensaver_minutes == m,
+                                        format!("{m} min"),
+                                    )
+                                    .clicked()
+                                {
+                                    self.settings.screensaver_minutes = m;
+                                    changed = true;
+                                }
+                            }
+                        });
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(t.screensaver_style).size(14.0));
+                        ui.add_space(4.0);
+                        changed |= segmented(
+                            ui,
+                            &mut self.settings.screensaver_minimal,
+                            &[
+                                (true, t.screensaver_minimal),
+                                (false, t.screensaver_full),
+                            ],
+                        );
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(t.screensaver_style_hint).small().weak(),
+                        );
+                    });
+                    ui.add_space(12.0);
+                    ui.separator();
+                    ui.add_space(10.0);
+                    if ui
+                        .checkbox(
+                            &mut self.settings.scratch,
+                            RichText::new(t.scratch).size(15.0).strong(),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(t.scratch_hint).small().weak());
                     ui.add_space(4.0);
             });
             self.show_settings = open;
@@ -4384,7 +5390,7 @@ impl eframe::App for App {
                         ui.label(RichText::new(t.app_name).size(19.0).strong());
                         ui.label(
                             RichText::new(format!("v{VERSION}"))
-                                .color(ACCENT)
+                                .color(accent())
                                 .strong()
                                 .size(15.0),
                         );
@@ -4412,16 +5418,16 @@ impl eframe::App for App {
                             ui.label(RichText::new(t.checking).weak());
                         }
                         UpdateState::UpToDate => {
-                            ui.label(RichText::new(t.up_to_date).color(ACCENT));
+                            ui.label(RichText::new(t.up_to_date).color(accent()));
                         }
                         UpdateState::Available(v) => {
                             ui.label(
                                 RichText::new(t.update_available.replace("{v}", v))
-                                    .color(ACCENT)
+                                    .color(accent())
                                     .strong(),
                             );
                             ui.add_space(4.0);
-                            pill_link(ui, t.open_release, RELEASES_URL, ACCENT);
+                            pill_link(ui, t.open_release, RELEASES_URL, accent());
                         }
                         UpdateState::Failed => {
                             ui.colored_label(ERROR, t.update_failed);
@@ -4506,7 +5512,7 @@ impl eframe::App for App {
             painter.rect_stroke(
                 screen.shrink(14.0),
                 Rounding::same(14.0),
-                Stroke::new(2.0_f32, ACCENT),
+                Stroke::new(2.0_f32, accent()),
             );
             painter.text(
                 screen.center(),
@@ -4545,7 +5551,7 @@ impl eframe::App for App {
 }
 
 /// Icona della finestra: disco in vinile disegnato a codice.
-fn disc_icon(size: u32) -> egui::IconData {
+fn disc_icon(size: u32, label_rgb: (u8, u8, u8)) -> egui::IconData {
     let s = size as f32;
     let c = s / 2.0;
     let r = s / 2.0 - 1.0;
@@ -4562,7 +5568,7 @@ fn disc_icon(size: u32) -> egui::IconData {
             let (cr, cg, cb) = if d <= hole {
                 (14, 14, 16)
             } else if d <= label {
-                (58, 140, 235)
+                label_rgb
             } else {
                 let g = (d * 1.6).sin() * 0.5 + 0.5;
                 let v = 20 + (g * 18.0) as u8;
@@ -4579,6 +5585,36 @@ fn disc_icon(size: u32) -> egui::IconData {
     }
 }
 
+/// Argomenti riga di comando: `--coda` (voce tasto destro) più i
+/// percorsi. Ritorna (coda, percorsi esistenti).
+fn parse_cli_args() -> (bool, Vec<PathBuf>) {
+    let mut queue = false;
+    let mut paths = Vec::new();
+    for arg in std::env::args_os().skip(1) {
+        if arg == "--coda" || arg == "--queue" {
+            queue = true;
+        } else {
+            let path = PathBuf::from(arg);
+            if path.is_file() || path.is_dir() {
+                paths.push(path);
+            }
+        }
+    }
+    (queue, paths)
+}
+
+/// Toglie i duplicati esatti dentro un gruppo ravvicinato di coda
+/// (selezione multipla), conservando l'ordine di arrivo.
+fn dedup_queue_batch(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for path in paths {
+        if !out.contains(&path) {
+            out.push(path);
+        }
+    }
+    out
+}
+
 fn main() -> eframe::Result<()> {
     // Istanza singola su Windows: se il programma è già in esecuzione,
     // i file aperti con doppio clic / Apri con vengono inoltrati alla
@@ -4586,12 +5622,8 @@ fn main() -> eframe::Result<()> {
     // attuale o aprire una nuova playlist. Niente due finestre.
     #[cfg(windows)]
     if !thumbnail::claim_single_instance() {
-        let paths: Vec<PathBuf> = std::env::args_os()
-            .skip(1)
-            .map(PathBuf::from)
-            .filter(|p| p.is_file() || p.is_dir())
-            .collect();
-        if thumbnail::forward_to_existing(&paths) {
+        let (queue, paths) = parse_cli_args();
+        if thumbnail::forward_to_existing(&paths, queue) {
             return Ok(());
         }
         // Finestra non trovata (istanza in chiusura): parti normalmente
@@ -4601,7 +5633,7 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(Lang::It.tr().window_title)
-            .with_icon(disc_icon(256))
+            .with_icon(disc_icon(256, ACCENTS[0].1))
             .with_inner_size([WINDOW_WIDTH, WINDOW_MIN_HEIGHT])
             .with_min_inner_size([440.0, 460.0])
             .with_drag_and_drop(true),
@@ -4743,7 +5775,7 @@ mod tests {
     #[test]
     fn thumbnail_background_cover_and_gradient() {
         // Senza copertina: gradiente non piatto, alfa piena.
-        let bg = thumbnail_background(120, 70, true, None);
+        let bg = thumbnail_background(120, 70, true, None, (58, 140, 235));
         assert_eq!(bg.len(), 120 * 70 * 4);
         assert!(bg.chunks_exact(4).all(|p| p[3] == 255));
         assert_ne!(&bg[0..4], &bg[bg.len() - 4..]);
@@ -4756,7 +5788,7 @@ mod tests {
                 image::ImageFormat::Png,
             )
             .unwrap();
-        let bg = thumbnail_background(120, 70, true, Some(&png));
+        let bg = thumbnail_background(120, 70, true, Some(&png), (58, 140, 235));
         let center = &bg[(35 * 120 + 60) * 4..(35 * 120 + 60) * 4 + 4];
         assert!(center[0] < 170, "velo troppo leggero: {center:?}");
         // Prova visiva su richiesta: LMCP_THUMB_PROOF=/percorso scrive
@@ -4764,13 +5796,98 @@ mod tests {
         if let Ok(dir) = std::env::var("LMCP_THUMB_PROOF") {
             let cover = std::fs::read(format!("{dir}/copertina.png")).unwrap_or_default();
             for (name, bytes) in [
-                ("anteprima-sfondo-copertina.png", thumbnail_background(560, 320, true, Some(&cover))),
-                ("anteprima-sfondo-sfumato.png", thumbnail_background(560, 320, true, None)),
+                ("anteprima-sfondo-copertina.png", thumbnail_background(560, 320, true, Some(&cover), (58, 140, 235))),
+                ("anteprima-sfondo-sfumato.png", thumbnail_background(560, 320, true, None, (58, 140, 235))),
             ] {
                 let img = image::RgbaImage::from_raw(560, 320, bytes).unwrap();
                 img.save(format!("{dir}/{name}")).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn screensaver_idle_due_and_exit() {
+        // Wraparound del contatore tick Windows (~49 giorni).
+        assert_eq!(idle_ms_from_ticks(10, u32::MAX - 4), 15);
+        assert_eq!(idle_ms_from_ticks(60_000, 0), 60_000);
+        // Minuti proposti e valore salvato fuori elenco.
+        assert_eq!(nearest_screensaver_minutes(5), 5);
+        assert_eq!(nearest_screensaver_minutes(4), 3);
+        assert_eq!(nearest_screensaver_minutes(99), 15);
+        let five = Duration::from_secs(300);
+        // Parte solo a inattività raggiunta, attivo, non minimizzato,
+        // fuori schermo intero e senza modali aperte.
+        assert!(screensaver_due(true, five, 5, false, false, false));
+        assert!(!screensaver_due(true, Duration::from_secs(299), 5, false, false, false));
+        assert!(!screensaver_due(false, five, 5, false, false, false));
+        assert!(!screensaver_due(true, five, 5, true, false, false));
+        assert!(!screensaver_due(true, five, 5, false, true, false));
+        assert!(!screensaver_due(true, five, 5, false, false, true));
+        assert!(screensaver_due(true, Duration::from_secs(60), 1, false, false, false));
+        // Uscita: grazia iniziale, poi mouse oltre soglia/clic/input.
+        assert!(!screensaver_should_exit(Duration::from_millis(500), 100.0, true, true));
+        assert!(!screensaver_should_exit(Duration::from_secs(3), 5.0, false, false));
+        assert!(screensaver_should_exit(Duration::from_secs(3), 20.0, false, false));
+        assert!(screensaver_should_exit(Duration::from_secs(3), 0.0, true, false));
+        assert!(screensaver_should_exit(Duration::from_secs(3), 0.0, false, true));
+    }
+
+    #[test]
+    fn scratch_angle_target_and_speed() {
+        use std::f32::consts::PI;
+        // Attraversamento ±π senza salti.
+        assert!((angle_delta(PI - 0.1, -PI + 0.1) - 0.2).abs() < 0.001);
+        assert!((angle_delta(-PI + 0.1, PI - 0.1) + 0.2).abs() < 0.001);
+        let dur = Some(Duration::from_secs(100));
+        // Un giro avanti = +1,8 s; mezzo giro indietro = -0,9 s.
+        assert_eq!(
+            scratch_target(Duration::from_secs(10), TAU, dur),
+            Duration::from_secs_f32(11.8)
+        );
+        assert_eq!(
+            scratch_target(Duration::from_secs(10), -PI, dur),
+            Duration::from_secs_f32(9.1)
+        );
+        // Limiti: inizio e quasi fine, niente salto traccia.
+        assert_eq!(scratch_target(Duration::from_secs(1), -TAU * 3.0, dur), Duration::ZERO);
+        assert_eq!(
+            scratch_target(Duration::from_secs(99), TAU * 3.0, dur),
+            Duration::from_secs_f32(99.7)
+        );
+        // Velocità mano: giro in 1,8 s = normale; indietro quasi zero.
+        assert!((scratch_speed(TAU / 1.8) - 1.0).abs() < 0.001);
+        assert!(scratch_speed(-5.0) <= 0.05);
+        assert!(scratch_speed(100.0) <= 3.0);
+    }
+
+    #[test]
+    fn queue_batch_dedup_keeps_order() {
+        let a = PathBuf::from("a.mp3");
+        let b = PathBuf::from("b.mp3");
+        assert_eq!(
+            dedup_queue_batch(vec![a.clone(), b.clone(), a.clone()]),
+            vec![a, b]
+        );
+        assert!(dedup_queue_batch(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn accent_themes_contrast_and_slugs() {
+        fn lum((r, g, b): (u8, u8, u8)) -> f32 {
+            let f = |c: u8| {
+                let c = c as f32 / 255.0;
+                if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+        }
+        for (slug, rgb, deep) in ACCENTS {
+            assert!(!slug.is_empty());
+            // Testo bianco sui pulsanti principali: contrasto minimo.
+            let ratio = 1.05 / (lum(rgb) + 0.05);
+            assert!(ratio > 2.4, "{slug} contrasto {ratio}");
+            assert!(lum(deep) < lum(rgb), "{slug} deep non più scuro");
+        }
+        assert_eq!(ACCENTS[0].0, "azzurro");
     }
 
 }
