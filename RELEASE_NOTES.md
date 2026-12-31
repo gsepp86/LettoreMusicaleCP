@@ -1,8 +1,17 @@
-## Lettore Musicale CP 2.1.10
+## Lettore Musicale CP 2.2.0
 
-Lettore musicale moderno e senza fronzoli per Windows: un disco gira mentre la musica suona, la copertina dell'album occupa quasi tutto il disco e la playlist resta a portata di mano sulla destra. Interfaccia in italiano e inglese, tema scuro e chiaro.
+Lettore musicale moderno e senza fronzoli per Windows: un disco gira mentre la musica suona e la copertina dell'album occupa quasi tutto il disco. Tre interfacce a scelta (Semplice, Moderno 1 disco sopra, Moderno 2 disco a sinistra), italiano e inglese, tema scuro e chiaro.
 
-### Novità della 2.1.10
+### Novità della 2.2.0
+
+- **Tre interfacce a scelta** in **Impostazioni → Interfaccia**, con scelta salvata e ricordata alla riapertura: **Semplice** è quella di sempre e resta la predefinita per chi aggiorna, così nessuno si ritrova l'interfaccia cambiata senza averlo scelto; **Moderno 1 · disco sopra** e **Moderno 2 · disco a sinistra** sono in stile CarPlayer, con fondo scuro tinto del colore scelto, pannelli arrotondati e comandi grandi su pastiglia. Il cambio tra le tre interfacce avviene subito, anche a musica in corso, senza interrompere il brano e senza perdere playlist o posizione; la finestra si adatta da sola a ciascuna interfaccia.
+- **Moderno 1 (disco sopra)**: disco grande in alto al centro, sotto titolo e artista ben leggibili, barra di avanzamento con i tempi, comandi su pastiglia e volume. La **tendina playlist si apre a destra** col pulsante in alto a destra (e con lo stesso pulsante si richiude): da aperta la finestra si allarga invece di coprire il disco, e contiene elenco brani con titolo, artista e durata, più Apri, Salva e Svuota playlist.
+- **Moderno 2 (disco a sinistra)**: finestra larga orizzontale come CarPlayer in auto, disco grande a sinistra e titolo, artista, avanzamento, comandi e volume a destra del disco. La **tendina tracce esce da sotto**, sotto le copertine, allungando la finestra in altezza: brani su due colonne, clic per avviare, con Apri, Salva e Svuota playlist.
+- **Striscia copertine in basso** in entrambi i Moderni: le miniature delle copertine dei brani della playlist scorrono anche con la rotella del mouse; cliccando una miniatura parte quel brano, quella in riproduzione è bordata nel colore scelto e il titolo si legge sotto. Senza copertina si vede un disco colorato con l'iniziale del titolo. Le miniature vengono decodificate piccole e solo quando sono visibili, con una piccola cache limitata: il programma resta leggero anche con playlist lunghe.
+- **Riproduzione casuale**: nuovo pulsante con le frecce incrociate nei Temi Moderni, spento di partenza e con scelta salvata. Da acceso, il brano successivo viene pescato a caso e non è mai quello attuale: vale per il pulsante Avanti, per l'avanzamento a fine brano e per la dissolvenza incrociata. Con Ripeti spento, arrivati all'ultimo brano la riproduzione finisce come sempre; il pulsante Indietro resta in ordine di playlist.
+- Tutto il resto resta come prima in tutte le interfacce: schermo intero con effetti, salvaschermo automatico, scratch sul disco, dissolvenza, temi colore, chiaro/scuro nel Tema Semplice, italiano e inglese, trascina e rilascia, voce «Aggiungi file alla riproduzione Lettore Musicale CP» nel tasto destro e anteprima/avanzamento nella barra delle applicazioni.
+
+### Novità della 2.1.10 (incluse)
 
 - **«Aggiungi file alla riproduzione Lettore Musicale CP» nel tasto destro**: la voce per aggiungere file alla riproduzione ora si chiama così (prima «Aggiungi alla coda Lettore Musicale CP») e si trova più facilmente. È registrata per tutti i formati audio e playlist supportati e per le cartelle, sia per tutti gli utenti sia per l'utente che installa, in cima al menu classico e con l'icona del programma; se per qualche motivo manca o il percorso è cambiato, il programma installato la ripristina da solo all'avvio. Installando sopra una versione precedente la voce viene aggiornata senza doppioni e la disinstallazione la rimuove. **Dove trovarla:** su Windows 11 fai tasto destro sul file o sulla cartella e poi **Mostra altre opzioni** (le voci classiche stanno lì, non nel primo menu compatto); su Windows 10 è direttamente nel menu del tasto destro. Comportamento invariato: i brani scelti vanno in fondo alla playlist senza interrompere quello in riproduzione, senza domande e senza una seconda finestra; con più file selezionati li aggiunge tutti in ordine. Se il programma è chiuso si apre con i file aggiunti e il primo brano pronto in pausa: premi Play per partire. Non cambia il programma predefinito; la versione portatile non registra la voce, serve quella installata.
 
@@ -45,7 +54,7 @@ Lettore musicale moderno e senza fronzoli per Windows: un disco gira mentre la m
 
 ### Download
 
-Scarica **`LettoreMusicaleCP_Setup_2.1.10.exe`** qui sotto e avvialo: si installa anche sopra le versioni precedenti. Per impostarlo come predefinito su Windows 11: **Impostazioni → App → App predefinite → Lettore Musicale CP**, poi assegna le estensioni che vuoi. In alternativa, `LettoreMusicaleCP-2.1.10.exe` è la versione portatile a singolo file: basta scaricarla e avviarla (la portatile non si registra in Windows).
+Scarica **`LettoreMusicaleCP_Setup_2.2.0.exe`** qui sotto e avvialo: si installa anche sopra le versioni precedenti. Per impostarlo come predefinito su Windows 11: **Impostazioni → App → App predefinite → Lettore Musicale CP**, poi assegna le estensioni che vuoi. In alternativa, `LettoreMusicaleCP-2.2.0.exe` è la versione portatile a singolo file: basta scaricarla e avviarla (la portatile non si registra in Windows).
 
 ---
 

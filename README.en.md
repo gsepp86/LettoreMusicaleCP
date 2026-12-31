@@ -2,11 +2,17 @@
 
 🇮🇹 [Versione italiana](README.md)
 
-Modern, no-frills music player for Windows: a record spins while music plays: the album cover fills almost the whole disc, with the small centre label like records used to have, and the playlist stays on the right.
+Modern, no-frills music player for Windows, with three interfaces to choose in **Settings**: **Simple** (the usual one), **Modern 1 · disc on top** and **Modern 2 · disc on the left**, the latter two CarPlayer-style with a cover strip at the bottom and a playlist drawer. A record spins while music plays: the album cover fills almost the whole disc, with the small centre label like records used to have.
 
 🌐 **Language:** the program interface is available in **English** and Italian.
 
-![Screenshot](docs/screenshots/interfaccia.png)
+![Modern 2 theme, disc on the left and track drawer from below](docs/screenshots/moderno2-tendina.svg)
+
+![Modern 1 theme, disc on top and playlist drawer on the right](docs/screenshots/moderno1-tendina.svg)
+
+![Settings: choose Simple, Modern 1 or Modern 2](docs/screenshots/impostazioni-interfacce.svg)
+
+![Simple interface](docs/screenshots/interfaccia.png)
 
 ![Full-screen effects view](docs/screenshots/schermo-intero.png)
 
@@ -15,6 +21,8 @@ Modern, no-frills music player for Windows: a record spins while music plays: th
 ![Settings with automatic screensaver](docs/screenshots/impostazioni.png)
 
 ## Features
+
+- **Three interfaces** (2.2.0) in **Settings → Interface**, saved and remembered: **Simple** (the usual one, still the default when updating), **Modern 1 · disc on top** with a playlist drawer opening on the **right**, and **Modern 2 · disc on the left** (wide horizontal window) with a track drawer opening from **below**. Switching applies right away, even while music is playing, without losing playlist, track or position. Both Modern themes have big pill controls, a bottom strip of clickable cover thumbnails (scroll with the wheel, click to play, current one outlined in your colour) and a **shuffle** button (off by default, saved): the next track is picked at random, never the same one, also at track end and with crossfade; with Repeat off, playback still ends on the last track as before
 
 - **Screensaver in the foreground** (2.1.9): when the automatic screensaver starts it opens in front of every open window and covers the screen even if the player was behind other apps; move the mouse to exit and the window returns to normal, never staying always-on-top
 - **Taskbar progress** (2.1.9): the taskbar button shows track progress like an Explorer file copy, green while playing and yellow paused at the position; after Stop, with no track or at the end of the playlist the bar disappears. Always on, no setting to hunt for
@@ -41,7 +49,7 @@ Modern, no-frills music player for Windows: a record spins while music plays: th
 
 ## Download
 
-Download **`LettoreMusicaleCP_Setup_2.1.10.exe`** (Windows installer) from the [Releases](https://github.com/gsepp86/LettoreMusicaleCP/releases) page of this repository and run it. A portable single-file version, `LettoreMusicaleCP-2.1.10.exe`, is available there too (the portable build does not register itself in Windows).
+Download **`LettoreMusicaleCP_Setup_2.2.0.exe`** (Windows installer) from the [Releases](https://github.com/gsepp86/LettoreMusicaleCP/releases) page of this repository and run it. A portable single-file version, `LettoreMusicaleCP-2.2.0.exe`, is available there too (the portable build does not register itself in Windows).
 
 To make it the default player on Windows 11: install it, then open **Settings → Apps → Default apps**, search for **Lettore Musicale CP**, and assign the extensions you want (for example `.mp3`, `.flac`, `.opus`, `.wma`, `.m3u8`). For build instructions, see the [Italian README](README.md).
 

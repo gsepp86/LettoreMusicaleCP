@@ -1,10 +1,16 @@
-# Lettore musicale CP 2.1.10
+# Lettore musicale CP 2.2.0
 
 🇬🇧 [English version](README.en.md)
 
 ## Anteprima
 
-![Interfaccia del Lettore musicale CP](docs/screenshots/interfaccia.png)
+![Tema Moderno 2, disco a sinistra e tendina tracce da sotto](docs/screenshots/moderno2-tendina.svg)
+
+![Tema Moderno 1, disco sopra e tendina playlist a destra](docs/screenshots/moderno1-tendina.svg)
+
+![Impostazioni: scelta tra Semplice, Moderno 1 e Moderno 2](docs/screenshots/impostazioni-interfacce.svg)
+
+![Interfaccia Semplice del Lettore musicale CP](docs/screenshots/interfaccia.png)
 
 ![Schermo intero con effetti](docs/screenshots/schermo-intero.png)
 
@@ -12,7 +18,7 @@
 
 ![Impostazioni con salvaschermo automatico](docs/screenshots/impostazioni.png)
 
-Lettore musicale moderno e senza fronzoli per Windows. Un disco gira mentre la musica suona: la copertina dell'album occupa quasi tutto il disco, con il cerchietto centrale come nei dischi di una volta, e la playlist resta a portata di mano sulla destra.
+Lettore musicale moderno e senza fronzoli per Windows, con tre interfacce a scelta in **Impostazioni**: **Semplice** (quella di sempre), **Moderno 1 · disco sopra** e **Moderno 2 · disco a sinistra**, queste ultime in stile CarPlayer con copertine in basso e tendina playlist. Un disco gira mentre la musica suona: la copertina dell'album occupa quasi tutto il disco, con il cerchietto centrale come nei dischi di una volta.
 
 ## Se vuoi contribuire al mio lavoro ti lascio in basso il pulsante per contribuire anche con una piccola donazione simbolica visto che una app così utile gratis per sempre non la trovi ovunque apprezzo il gesto ;-)
 
@@ -21,6 +27,15 @@ Lettore musicale moderno e senza fronzoli per Windows. Un disco gira mentre la m
 <a href="https://paypal.me/PeppeCP"><img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal&style=for-the-badge" alt="Donate via PayPal" width="220"></a>
 
 Repository: https://github.com/gsepp86/LettoreMusicaleCP
+
+## Novità della versione 2.2.0
+
+- **Tre interfacce a scelta** in **Impostazioni → Interfaccia**, salvate e ricordate: **Semplice** (quella di sempre, resta la predefinita per chi aggiorna), **Moderno 1 · disco sopra** e **Moderno 2 · disco a sinistra**, in stile CarPlayer. Il cambio avviene subito, anche a musica in corso, senza perdere playlist, brano o posizione
+- **Moderno 1**: disco grande in alto al centro, titolo, avanzamento e comandi grandi su pastiglia sotto, striscia delle copertine in basso e **tendina playlist a destra** che si apre e si chiude col pulsante in alto allargando la finestra
+- **Moderno 2**: finestra larga orizzontale, **disco a sinistra**, titolo e comandi a destra del disco, striscia copertine in basso e **tendina tracce che esce da sotto**, allungando la finestra in altezza
+- **Striscia copertine**: in entrambi i Moderni le miniature delle copertine della playlist scorrono in basso (anche con la rotella); cliccando una miniatura parte quel brano, quella in riproduzione è bordata nel colore scelto, e senza copertina si vede un disco colorato con l'iniziale. Le miniature sono piccole e leggere anche con playlist lunghe
+- **Riproduzione casuale**: nuovo pulsante nei Temi Moderni (spento di partenza, scelta salvata): il brano successivo viene pescato a caso, diverso da quello attuale, anche a fine brano e con la dissolvenza. Con Ripeti spento, sull'ultimo brano la riproduzione finisce come sempre
+- Schermo intero, salvaschermo, scratch, dissolvenza, colori, chiaro/scuro (nel Semplice), lingua, tasto destro in Esplora file e anteprima nella barra delle applicazioni restano come prima in tutte le interfacce
 
 ## Novità della versione 2.1.10
 
@@ -141,7 +156,7 @@ Non serve installare codec o programmi aggiuntivi. Se `ffmpeg.exe` è presente a
 
 ## Installazione
 
-Scarica `LettoreMusicaleCP_Setup_2.1.10.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.1.10.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
+Scarica `LettoreMusicaleCP_Setup_2.2.0.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.2.0.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
 
 ### Impostarlo come programma predefinito su Windows 11
 

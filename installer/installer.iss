@@ -1,6 +1,6 @@
 ; Inno Setup 6 - https://jrsoftware.org/isinfo.php
 #define AppName "Lettore Musicale CP"
-#define AppVer "2.1.10"
+#define AppVer "2.2.0"
 #define Exe "LettoreMusicaleCP.exe"
 #define ProgIdAudio "LettoreMusicaleCP.audio"
 #define ProgIdPlaylist "LettoreMusicaleCP.playlist"

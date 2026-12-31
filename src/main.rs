@@ -1,4 +1,4 @@
-// Lettore Musicale CP 2.1.10: disco in vinile, playlist, tag e copertine.
+// Lettore Musicale CP 2.2.0: disco in vinile, playlist, tag e copertine.
 // Formati: MP3, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, AIFF, CAF, MP2,
 // MKA/WebM/MP4 (audio) diretti; WMA tramite Media Foundation di Windows.
 // ffmpeg resta solo un ripiego facoltativo, mai obbligatorio.
@@ -79,11 +79,24 @@ fn set_accent_idx(idx: usize) {
 }
 const PAYPAL: Color32 = Color32::from_rgb(0, 112, 186);
 const ERROR: Color32 = Color32::from_rgb(214, 82, 82);
-const VERSION: &str = "2.1.10";
+const VERSION: &str = "2.2.0";
 // Misure finestra: interfaccia leggermente più compatta della 2.1.2
 // (620x560). L'altezza si adatta al numero di brani, ma non supera mai
 // il massimo attuale di 560: oltre, la playlist scorre al suo interno.
 const WINDOW_WIDTH: f32 = 600.0;
+/// Tema Moderno (stile CarPlayer): finestra larga, altezza fissa.
+/// Con la tendina playlist aperta la finestra si allarga di
+/// MODERN_DRAWER_WIDTH invece di coprire il disco.
+const MODERN_WIDTH: f32 = 880.0;
+const MODERN_HEIGHT: f32 = 560.0;
+const MODERN_DRAWER_WIDTH: f32 = 260.0;
+const MODERN_DRAWER_HEIGHT: f32 = 256.0;
+const MODERN_MIN_WIDTH: f32 = 720.0;
+/// Moderno 1 (disco sopra): finestra più stretta e alta, tendina a
+/// destra che la allarga.
+const MODERN1_WIDTH: f32 = 760.0;
+const MODERN1_HEIGHT: f32 = 700.0;
+const MODERN1_MIN_WIDTH: f32 = 640.0;
 const WINDOW_MIN_HEIGHT: f32 = 492.0;
 const WINDOW_MAX_HEIGHT: f32 = 560.0;
 
@@ -100,6 +113,34 @@ fn compact_window_height(track_count: usize, show_list: bool) -> f32 {
     let needed = 140.0 + track_count.max(1) as f32 * 36.0;
     needed.clamp(WINDOW_MIN_HEIGHT, WINDOW_MAX_HEIGHT)
 }
+/// Brano casuale diverso da quello attuale, da un seme dato: logica
+/// pura e testabile (xorshift64*), nessuna dipendenza nuova. Con un
+/// solo brano (o nessuno) non c'è niente da pescare.
+fn random_next_index(len: usize, current: Option<usize>, seed: u64) -> Option<usize> {
+    if len <= 1 {
+        return None;
+    }
+    let mut x = seed | 1;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    let r = x.wrapping_mul(0x2545_F491_4F6C_DD1D);
+    // Pesca tra gli altri brani: indice in [0, len-1) spostato oltre
+    // quello attuale, così non ripete mai lo stesso brano.
+    let pick = (r >> 32) as usize % (len - 1);
+    Some(match current {
+        Some(cur) if pick >= cur => pick + 1,
+        _ => pick,
+    })
+}
+
+/// Miscela due colori (t=0 -> a, t=1 -> b), per le tinte del Tema
+/// Moderno ricavate dal colore scelto.
+fn mix_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round().clamp(0.0, 255.0) as u8;
+    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
+
 const HOMEPAGE: &str = "https://github.com/gsepp86/LettoreMusicaleCP";
 const RELEASES_URL: &str = "https://github.com/gsepp86/LettoreMusicaleCP/releases/latest";
 const UPDATE_API: &str =
@@ -149,6 +190,7 @@ struct Tr {
     next: &'static str,
     volume: &'static str,
     repeat: &'static str,
+    shuffle: &'static str,
     crossfade: &'static str,
     crossfade_hint: &'static str,
     crossfade_duration: &'static str,
@@ -173,6 +215,11 @@ struct Tr {
     about: &'static str,
     settings: &'static str,
     appearance: &'static str,
+    interface: &'static str,
+    theme_simple: &'static str,
+    theme_modern1: &'static str,
+    theme_modern2: &'static str,
+    interface_hint: &'static str,
     theme_dark: &'static str,
     theme_light: &'static str,
     language: &'static str,
@@ -232,6 +279,7 @@ const TR_IT: Tr = Tr {
     next: "Brano successivo",
     volume: "Volume",
     repeat: "Ripeti playlist",
+    shuffle: "Riproduzione casuale",
     crossfade: "Dissolvenza incrociata",
     crossfade_hint: "A fine brano il successivo parte in sovrapposizione mentre il corrente sfuma.",
     crossfade_duration: "Durata",
@@ -256,13 +304,18 @@ const TR_IT: Tr = Tr {
     about: "Informazioni",
     settings: "Impostazioni",
     appearance: "Aspetto",
+    interface: "Interfaccia",
+    theme_simple: "Semplice",
+    theme_modern1: "Moderno 1 · disco sopra",
+    theme_modern2: "Moderno 2 · disco a sinistra",
+    interface_hint: "I Temi Moderni sono in stile CarPlayer: disco grande, copertine in basso e tendina playlist (a destra nel Moderno 1, da sotto nel Moderno 2). Si applicano subito, anche a musica in corso.",
     theme_dark: "Scuro",
     theme_light: "Chiaro",
     language: "Lingua",
     language_hint: "La lingua si applica subito a tutta l'interfaccia e resta salvata.",
     about_desc: "Lettore musicale moderno e senza fronzoli: disco in vinile, playlist, tag e \
                  copertine. Legge MP3, FLAC, WAV, OGG, Opus, M4A/AAC/ALAC, WMA, AIFF e altri \
-                 formati, senza programmi aggiuntivi. Tema chiaro e scuro, italiano e inglese.",
+                 formati, senza programmi aggiuntivi. Interfaccia Semplice, Moderno 1 o Moderno 2 (stile CarPlayer), chiaro e scuro, italiano e inglese.",
     about_author: "Lettore Musicale CP, open source (MIT), creato da Peppe CP in collaborazione con IA.",
     donate_text: "Se vuoi sostenere il mio lavoro, premi il pulsante qui sotto per donare una \
                   somma a tua scelta. Ti ringrazio se lo farai!",
@@ -318,6 +371,7 @@ const TR_EN: Tr = Tr {
     next: "Next track",
     volume: "Volume",
     repeat: "Repeat playlist",
+    shuffle: "Shuffle",
     crossfade: "Crossfade",
     crossfade_hint: "Near the end of a track the next one starts overlapping while the current one fades out.",
     crossfade_duration: "Duration",
@@ -342,13 +396,18 @@ const TR_EN: Tr = Tr {
     about: "About",
     settings: "Settings",
     appearance: "Appearance",
+    interface: "Interface",
+    theme_simple: "Simple",
+    theme_modern1: "Modern 1 · disc on top",
+    theme_modern2: "Modern 2 · disc on the left",
+    interface_hint: "The Modern themes are CarPlayer-style: big disc, cover strip at the bottom and a playlist drawer (on the right in Modern 1, from below in Modern 2). They apply right away, even while music is playing.",
     theme_dark: "Dark",
     theme_light: "Light",
     language: "Language",
     language_hint: "The language is applied right away and is remembered.",
     about_desc: "A modern, no-frills music player: spinning vinyl, playlist, tags and cover art. \
                  Plays MP3, FLAC, WAV, OGG, Opus, M4A/AAC/ALAC, WMA, AIFF and more, with no \
-                 extra programs needed. Light and dark theme, Italian and English.",
+                 extra programs needed. Simple, Modern 1 or Modern 2 (CarPlayer-style) interface, light and dark, Italian and English.",
     about_author: "Music Player CP, open source (MIT), made by Peppe CP together with AI.",
     donate_text: "If you'd like to support my work, press the button below to donate an amount \
                   of your choice. Thank you if you do!",
@@ -393,6 +452,55 @@ impl Lang {
 // Impostazioni salvate (file semplice, niente dipendenze nuove)
 // ---------------------------------------------------------------------------
 
+/// Interfaccia scelta in Impostazioni. Semplice è quella di sempre
+/// (default per chi aggiorna); Moderno 1 disco sopra con tendina a
+/// destra, Moderno 2 orizzontale disco a sinistra con tendina sotto.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Interface {
+    Simple,
+    Modern1,
+    Modern2,
+}
+
+impl Interface {
+    fn is_modern(self) -> bool {
+        self != Interface::Simple
+    }
+}
+
+/// Misura finestra e minimo per i Temi Moderni, tendina compresa:
+/// Moderno 1 la tendina a destra allarga, Moderno 2 quella sotto
+/// allunga in altezza.
+fn modern_window_size(interface: Interface, drawer_open: bool) -> Option<(Vec2, Vec2)> {
+    match interface {
+        Interface::Simple => None,
+        Interface::Modern1 => Some((
+            Vec2::new(
+                MODERN1_WIDTH
+                    + if drawer_open {
+                        MODERN_DRAWER_WIDTH
+                    } else {
+                        0.0
+                    },
+                MODERN1_HEIGHT,
+            ),
+            Vec2::new(MODERN1_MIN_WIDTH, 620.0),
+        )),
+        Interface::Modern2 => Some((
+            Vec2::new(
+                MODERN_WIDTH,
+                MODERN_HEIGHT
+                    + if drawer_open {
+                        MODERN_DRAWER_HEIGHT
+                    } else {
+                        0.0
+                    },
+            ),
+            Vec2::new(MODERN_MIN_WIDTH, 500.0),
+        )),
+    }
+}
+
 struct Settings {
     dark: bool,
     lang: Lang,
@@ -415,6 +523,12 @@ struct Settings {
     scratch: bool,
     /// Tema colore (indice in ACCENTS, 0 = Azzurro CP).
     accent: usize,
+    interface: Interface,
+    /// Tendina playlist dei Temi Moderni aperta o chiusa.
+    drawer_open: bool,
+    /// Riproduzione casuale (pulsante nel Tema Moderno, spenta di
+    /// default: da spenta tutto resta come prima).
+    shuffle: bool,
 }
 
 impl Default for Settings {
@@ -432,6 +546,9 @@ impl Default for Settings {
             screensaver_minimal: true,
             scratch: false,
             accent: 0,
+            interface: Interface::Simple,
+            drawer_open: false,
+            shuffle: false,
         }
     }
 }
@@ -486,6 +603,15 @@ impl Settings {
                 ("salvaschermo_stile", "minimale") => s.screensaver_minimal = true,
                 ("scratch", "no") => s.scratch = false,
                 ("scratch", "si") => s.scratch = true,
+                ("interfaccia", "moderno1") => s.interface = Interface::Modern1,
+                ("interfaccia", "moderno2") | ("interfaccia", "moderno") => {
+                    s.interface = Interface::Modern2
+                }
+                ("interfaccia", "semplice") => s.interface = Interface::Simple,
+                ("tendina", "si") => s.drawer_open = true,
+                ("tendina", "no") => s.drawer_open = false,
+                ("casuale", "si") => s.shuffle = true,
+                ("casuale", "no") => s.shuffle = false,
                 ("colore", v) => {
                     if let Some(i) = ACCENTS.iter().position(|(slug, _, _)| *slug == v) {
                         s.accent = i;
@@ -510,7 +636,7 @@ impl Settings {
             let _ = std::fs::create_dir_all(dir);
         }
         let text = format!(
-            "tema={}\nlingua={}\nplaylist={}\nripeti={}\nvolume={:.2}\ndissolvenza={}\ndissolvenza_secondi={:.0}\nsalvaschermo={}\nsalvaschermo_minuti={}\nsalvaschermo_stile={}\nscratch={}\ncolore={}\n",
+            "tema={}\nlingua={}\nplaylist={}\nripeti={}\nvolume={:.2}\ndissolvenza={}\ndissolvenza_secondi={:.0}\nsalvaschermo={}\nsalvaschermo_minuti={}\nsalvaschermo_stile={}\nscratch={}\ncolore={}\ninterfaccia={}\ntendina={}\ncasuale={}\n",
             if self.dark { "scuro" } else { "chiaro" },
             match self.lang {
                 Lang::It => "it",
@@ -526,6 +652,13 @@ impl Settings {
             if self.screensaver_minimal { "minimale" } else { "completa" },
             if self.scratch { "si" } else { "no" },
             ACCENTS[self.accent % 6].0,
+            match self.interface {
+                Interface::Simple => "semplice",
+                Interface::Modern1 => "moderno1",
+                Interface::Modern2 => "moderno2",
+            },
+            if self.drawer_open { "si" } else { "no" },
+            if self.shuffle { "si" } else { "no" },
         );
         let _ = std::fs::write(path, text);
     }
@@ -3131,6 +3264,7 @@ enum Icon {
     Playlist,
     Info,
     Repeat,
+    Shuffle,
     Volume,
     Fullscreen,
 }
@@ -3240,6 +3374,25 @@ fn icon_button(
                 fg,
                 Stroke::NONE,
             ));
+        }
+        Icon::Shuffle => {
+            // Due frecce che si incrociano: ordine casuale.
+            for (y0, y1) in [(-6.0f32, 6.0f32), (6.0, -6.0)] {
+                let pts: Vec<egui::Pos2> = (0..=12)
+                    .map(|i| {
+                        let t = i as f32 / 12.0;
+                        let x = -9.0 + t * 15.0;
+                        let y = y0 + (y1 - y0) * (t * t * (3.0 - 2.0 * t));
+                        v(x, y)
+                    })
+                    .collect();
+                p.add(egui::Shape::line(pts, stroke));
+                p.add(egui::Shape::convex_polygon(
+                    vec![v(9.5, y1), v(4.5, y1 - 3.2), v(4.5, y1 + 3.2)],
+                    fg,
+                    Stroke::NONE,
+                ));
+            }
         }
         Icon::Fullscreen => {
             // Quattro angoli che si allargano: schermo intero.
@@ -3470,6 +3623,19 @@ struct App {
     taskbar_anchor: Option<(TaskbarProgress, Option<usize>, Instant)>,
     /// Ultima riasserzione del primo piano nel salvaschermo.
     auto_topmost_at: Option<Instant>,
+    /// Miniature copertine del Tema Moderno: cache limitata (indice
+    /// brano -> texture piccola, None = senza copertina o illeggibile),
+    /// in ordine di ultimo uso. Si svuota quando la playlist si svuota
+    /// (i brani si aggiungono solo in fondo, gli indici restano validi).
+    thumb_cache: Vec<(usize, Option<egui::TextureHandle>)>,
+    /// Seme per la riproduzione casuale, avanzato a ogni pesca.
+    shuffle_seed: u64,
+    /// Ultima disposizione finestra applicata (interfaccia, tendina):
+    /// la finestra si ridimensiona solo ai cambi, mai a ogni frame.
+    layout_state: Option<(Interface, bool)>,
+    /// Larghezza scelta dall'utente nel Tema Semplice, da ripristinare
+    /// tornando dal Moderno.
+    simple_width: f32,
 }
 
 impl App {
@@ -3540,6 +3706,13 @@ impl App {
             thumb_key: None,
             taskbar_anchor: None,
             auto_topmost_at: None,
+            thumb_cache: Vec::new(),
+            shuffle_seed: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos() as u64 ^ (std::process::id() as u64) << 32)
+                .unwrap_or(0x9E37_79B9_7F4A_7C15),
+            layout_state: None,
+            simple_width: WINDOW_WIDTH,
         };
         app.open_from_args();
         app
@@ -3842,6 +4015,7 @@ impl App {
     fn clear_playlist(&mut self) {
         self.stopped = false;
         self.tracks.clear();
+        self.thumb_cache.clear();
         self.current = None;
         self.cover_for = None;
         self.cover_tex = None;
@@ -4060,15 +4234,41 @@ impl App {
         }
     }
 
-    /// Avanzamento automatico a fine brano, rispettando l'opzione Ripeti.
-    fn advance(&mut self) {
-        let Some(idx) = self.current else {
-            return;
-        };
+    /// Pesca un brano casuale diverso da quello attuale (Tema
+    /// Moderno, pulsante casuale acceso).
+    fn shuffled_index(&mut self) -> Option<usize> {
+        self.shuffle_seed = self
+            .shuffle_seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        random_next_index(self.tracks.len(), self.current, self.shuffle_seed)
+    }
+
+    /// Brano successivo automatico (fine brano o dissolvenza):
+    /// casuale se il casuale è acceso, altrimenti in ordine,
+    /// rispettando Ripeti. Con casuale acceso ma Ripeti spento,
+    /// sull'ultimo brano la riproduzione finisce come sempre.
+    fn advance_target(&mut self) -> Option<usize> {
+        let idx = self.current?;
+        if self.settings.shuffle && self.tracks.len() > 1 {
+            if self.settings.repeat || idx + 1 < self.tracks.len() {
+                return self.shuffled_index();
+            }
+            return None;
+        }
         if idx + 1 < self.tracks.len() {
-            self.play_index(idx + 1);
+            Some(idx + 1)
         } else if self.settings.repeat && !self.tracks.is_empty() {
-            self.play_index(0);
+            Some(0)
+        } else {
+            None
+        }
+    }
+
+    /// Avanzamento automatico a fine brano, rispettando Ripeti e casuale.
+    fn advance(&mut self) {
+        if let Some(target) = self.advance_target() {
+            self.play_index(target);
         }
     }
 
@@ -4113,7 +4313,13 @@ impl App {
         if self.tracks.is_empty() {
             return;
         }
-        let idx = self.current.map_or(0, |i| (i + 1) % self.tracks.len());
+        // Avanti manuale: col casuale acceso pesca un altro brano,
+        // altrimenti il successivo in ordine (con giro a fine lista).
+        let idx = if self.settings.shuffle && self.tracks.len() > 1 {
+            self.shuffled_index().unwrap_or(0)
+        } else {
+            self.current.map_or(0, |i| (i + 1) % self.tracks.len())
+        };
         if self.can_crossfade() {
             let fade = Duration::from_secs_f32(self.settings.crossfade_secs.clamp(1.0, 10.0));
             self.crossfade_to_index(idx, fade);
@@ -4163,11 +4369,7 @@ impl App {
         if remaining.is_zero() || remaining > fade {
             return;
         }
-        let target = if idx + 1 < self.tracks.len() {
-            idx + 1
-        } else if self.settings.repeat && !self.tracks.is_empty() {
-            0
-        } else {
+        let Some(target) = self.advance_target() else {
             return;
         };
         if !self.crossfade_to_index(target, fade) {
@@ -4574,6 +4776,773 @@ fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, options: &
 }
 
 
+// ---------------------------------------------------------------------------
+// Tema Moderno (stile CarPlayer) e pannello playlist condiviso
+// ---------------------------------------------------------------------------
+
+impl App {
+    /// Colori del Tema Moderno ricavati dal colore scelto: fondo
+    /// profondo, pannello, bordo e testo secondario chiaro.
+    fn modern_colors(&self) -> (Color32, Color32, Color32, Color32) {
+        let a = accent();
+        let bg = mix_color(Color32::from_rgb(9, 13, 22), a, 0.16);
+        let panel = mix_color(Color32::from_rgb(16, 24, 38), a, 0.22);
+        let border = mix_color(Color32::from_rgb(52, 68, 92), a, 0.45);
+        let muted_c = Color32::from_rgb(201, 210, 224);
+        (bg, panel, border, muted_c)
+    }
+
+    /// Una riga della playlist (titolo, artista, durata): ritorna
+    /// true se cliccata. Condivisa da colonna Semplice, tendina
+    /// destra del Moderno 1 e tendina sotto del Moderno 2.
+    fn playlist_row(
+        &self,
+        ui: &mut egui::Ui,
+        i: usize,
+        width: f32,
+        dark: bool,
+        modern: bool,
+        border: Color32,
+        muted_c: Color32,
+    ) -> bool {
+        let selected = self.current == Some(i);
+        let row_h = 34.0;
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, row_h), Sense::click());
+        let bg = if selected {
+            accent().gamma_multiply(if dark || modern { 0.32 } else { 0.18 })
+        } else if resp.hovered() {
+            if modern {
+                mix_color(border, Color32::BLACK, 0.22)
+            } else {
+                ui.visuals().widgets.hovered.weak_bg_fill
+            }
+        } else if modern {
+            mix_color(border, Color32::BLACK, 0.45)
+        } else {
+            Color32::TRANSPARENT
+        };
+        let p = ui.painter();
+        p.rect_filled(rect, Rounding::same(8.0), bg);
+        if modern {
+            p.rect_stroke(
+                rect.shrink(0.5),
+                Rounding::same(8.0),
+                Stroke::new(1.0_f32, if selected { accent() } else { border }),
+            );
+        }
+        if selected {
+            p.rect_filled(
+                Rect::from_min_size(
+                    rect.min + Vec2::new(0.0, 6.0),
+                    Vec2::new(3.0, row_h - 12.0),
+                ),
+                Rounding::same(2.0),
+                accent(),
+            );
+        }
+        let title = self.track_title(i);
+        let subtitle = self.tracks[i].artist.clone().unwrap_or_default();
+        let text_color = if modern {
+            Color32::WHITE
+        } else {
+            ui.visuals().text_color()
+        };
+        let title = truncate_to_width(p, &title, FontId::proportional(13.0), rect.width() - 52.0);
+        p.text(
+            rect.min + Vec2::new(10.0, 4.0),
+            Align2::LEFT_TOP,
+            &title,
+            FontId::proportional(13.0),
+            if selected {
+                if modern {
+                    mix_color(accent(), Color32::WHITE, 0.35)
+                } else {
+                    accent()
+                }
+            } else {
+                text_color
+            },
+        );
+        if !subtitle.is_empty() {
+            let subtitle =
+                truncate_to_width(p, &subtitle, FontId::proportional(11.0), rect.width() - 20.0);
+            p.text(
+                rect.min + Vec2::new(10.0, 19.0),
+                Align2::LEFT_TOP,
+                &subtitle,
+                FontId::proportional(11.0),
+                muted_c,
+            );
+        }
+        if let Some(d) = self.tracks[i].duration {
+            p.text(
+                rect.max - Vec2::new(8.0, 9.0),
+                Align2::RIGHT_TOP,
+                fmt_time(d),
+                FontId::proportional(11.0),
+                muted_c,
+            );
+        }
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+    }
+
+    /// Intestazione playlist con azioni Apri/Salva/Svuota.
+    fn playlist_header(
+        &mut self,
+        ui: &mut egui::Ui,
+        modern: bool,
+        muted_c: Color32,
+        panel: Color32,
+        border: Color32,
+    ) {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(self.tr().playlist)
+                    .size(16.0)
+                    .strong()
+                    .color(if modern {
+                        Color32::WHITE
+                    } else {
+                        ui.visuals().text_color()
+                    }),
+            );
+            if !self.tracks.is_empty() {
+                ui.label(
+                    RichText::new(
+                        self.tr()
+                            .tracks_count
+                            .replace("{n}", &self.tracks.len().to_string()),
+                    )
+                    .small()
+                    .color(muted_c),
+                );
+            }
+        });
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            // Nel Moderno pulsanti chiari su pannello scuro; nel
+            // Semplice restano quelli di sempre.
+            let make_button = |label: &str| {
+                if modern {
+                    egui::Button::new(
+                        RichText::new(label).size(12.5).color(Color32::WHITE),
+                    )
+                    .fill(mix_color(panel, Color32::WHITE, 0.10))
+                    .stroke(Stroke::new(1.0_f32, border))
+                    .rounding(Rounding::same(8.0))
+                } else {
+                    egui::Button::new(label).small()
+                }
+            };
+            if ui
+                .add(make_button(self.tr().open_playlist))
+                .on_hover_text(self.tr().open_playlist)
+                .clicked()
+            {
+                self.open_playlist_dialog();
+            }
+            if ui
+                .add_enabled(
+                    !self.tracks.is_empty(),
+                    make_button(self.tr().save_playlist),
+                )
+                .on_hover_text(self.tr().save_playlist)
+                .clicked()
+            {
+                self.save_playlist_dialog();
+            }
+            if ui
+                .add_enabled(
+                    !self.tracks.is_empty(),
+                    make_button(self.tr().clear_playlist),
+                )
+                .clicked()
+            {
+                self.clear_playlist();
+            }
+        });
+        ui.add_space(6.0);
+        if self.tracks.is_empty() {
+            ui.label(RichText::new(self.tr().playlist_empty).color(muted_c));
+        }
+    }
+
+    /// Pannello playlist a destra: colonna di sempre nel Tema
+    /// Semplice (ridimensionabile), tendina a larghezza fissa nel
+    /// Moderno 1 (allarga la finestra).
+    fn playlist_panel(&mut self, ctx: &egui::Context, dark: bool, modern: bool) {
+        let (_, panel, border, muted_light) = self.modern_colors();
+        let frame = if modern {
+            egui::Frame::none()
+                .fill(panel)
+                .stroke(Stroke::new(1.0_f32, border))
+                .inner_margin(egui::Margin::symmetric(12.0, 10.0))
+        } else {
+            egui::Frame::none()
+                .fill(if dark {
+                    Color32::from_rgb(21, 23, 28)
+                } else {
+                    Color32::from_rgb(250, 251, 253)
+                })
+                .inner_margin(egui::Margin::symmetric(10.0, 8.0))
+        };
+        let panel_id = if modern { "playlist-moderno" } else { "playlist" };
+        let mut side = egui::SidePanel::right(panel_id).frame(frame);
+        side = if modern {
+            side.resizable(false).exact_width(MODERN_DRAWER_WIDTH)
+        } else {
+            side.resizable(true)
+                .default_width(240.0)
+                .min_width(210.0)
+                .max_width(340.0)
+        };
+        side.show(ctx, |ui| {
+            let muted_c = if modern { muted_light } else { muted(dark) };
+            self.playlist_header(ui, modern, muted_c, panel, border);
+            let mut clicked = None;
+            egui::ScrollArea::vertical()
+                .auto_shrink([false; 2])
+                .show(ui, |ui| {
+                    for i in 0..self.tracks.len() {
+                        if self.playlist_row(
+                            ui,
+                            i,
+                            ui.available_width(),
+                            dark,
+                            modern,
+                            border,
+                            muted_c,
+                        ) {
+                            clicked = Some(i);
+                        }
+                        ui.add_space(2.0);
+                    }
+                });
+            if let Some(i) = clicked {
+                self.play_index(i);
+            }
+        });
+    }
+
+    /// Tendina tracce del Moderno 2: pannello in basso sotto la
+    /// striscia copertine, la finestra si allunga in altezza. Brani
+    /// su due colonne, clic avvia.
+    fn playlist_drawer_bottom(&mut self, ctx: &egui::Context) {
+        let (_, panel, border, muted_c) = self.modern_colors();
+        egui::TopBottomPanel::bottom("playlist-moderno-sotto")
+            .resizable(false)
+            .exact_height(MODERN_DRAWER_HEIGHT)
+            .frame(
+                egui::Frame::none()
+                    .fill(panel)
+                    .stroke(Stroke::new(1.0_f32, border))
+                    .inner_margin(egui::Margin::symmetric(14.0, 10.0)),
+            )
+            .show(ctx, |ui| {
+                self.playlist_header(ui, true, muted_c, panel, border);
+                let mut clicked = None;
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false; 2])
+                    .show(ui, |ui| {
+                        let col_w = (ui.available_width() - 10.0) * 0.5;
+                        let mut i = 0;
+                        while i < self.tracks.len() {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 10.0;
+                                for j in i..(i + 2).min(self.tracks.len()) {
+                                    if self.playlist_row(
+                                        ui, j, col_w, true, true, border, muted_c,
+                                    ) {
+                                        clicked = Some(j);
+                                    }
+                                }
+                            });
+                            ui.add_space(2.0);
+                            i += 2;
+                        }
+                    });
+                if let Some(i) = clicked {
+                    self.play_index(i);
+                }
+            });
+    }
+
+    /// Miniatura copertina (circa 96 px) per la striscia del Tema
+    /// Moderno: decodificata solo quando serve (miniatura visibile),
+    /// cache con tetto di 48 e espulsione della meno recente.
+    fn cover_thumbnail(
+        &mut self,
+        ctx: &egui::Context,
+        index: usize,
+    ) -> Option<egui::TextureId> {
+        if let Some(pos) = self.thumb_cache.iter().position(|(i, _)| *i == index) {
+            let entry = self.thumb_cache.remove(pos);
+            let id = entry.1.as_ref().map(|t| t.id());
+            self.thumb_cache.push(entry);
+            return id;
+        }
+        let tex = self.tracks[index].cover.as_deref().and_then(|bytes| {
+            let img = image::load_from_memory(bytes).ok()?;
+            let img = img
+                .resize_to_fill(96, 96, image::imageops::FilterType::Triangle)
+                .to_rgba8();
+            let size = [img.width() as usize, img.height() as usize];
+            let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+            Some(ctx.load_texture(
+                format!("miniatura-{index}"),
+                color,
+                egui::TextureOptions::LINEAR,
+            ))
+        });
+        let id = tex.as_ref().map(|t| t.id());
+        self.thumb_cache.push((index, tex));
+        while self.thumb_cache.len() > 48 {
+            self.thumb_cache.remove(0);
+        }
+        id
+    }
+
+    /// Riga avanzamento con tempi ai lati (Temi Moderni).
+    fn modern_seek_row(&mut self, ui: &mut egui::Ui, muted_c: Color32, max_bar: f32) {
+        let (played, total) = self
+            .player
+            .as_ref()
+            .map(|pl| (pl.played, pl.duration))
+            .unwrap_or((Duration::ZERO, None));
+        let frac_now = match total {
+            Some(t) if !t.is_zero() => (played.as_secs_f32() / t.as_secs_f32()).clamp(0.0, 1.0),
+            _ => 0.0,
+        };
+        let shown = self.seek_drag.unwrap_or(frac_now);
+        let shown_time = match (self.seek_drag, total) {
+            (Some(f), Some(t)) => Duration::from_secs_f32(t.as_secs_f32() * f),
+            _ => played,
+        };
+        let total_str = total.map_or("--:--".to_string(), fmt_time);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(fmt_time(shown_time))
+                    .size(12.5)
+                    .color(muted_c),
+            );
+            let bar_w = (ui.available_width() - 58.0).clamp(140.0, max_bar);
+            let (dragging, commit) = seek_bar(ui, shown, self.seek_drag, bar_w, true);
+            self.seek_drag = dragging;
+            if let (Some(f), Some(t)) = (commit, total) {
+                self.seek(Duration::from_secs_f32(t.as_secs_f32() * f));
+            }
+            ui.label(RichText::new(total_str).size(12.5).color(muted_c));
+        });
+    }
+
+    /// Comandi grandi su pastiglia, come CarPlayer: casuale,
+    /// indietro, play/pausa, stop, avanti, ripeti.
+    fn modern_controls(&mut self, ui: &mut egui::Ui, panel: Color32, border: Color32) {
+        let has_tracks = !self.tracks.is_empty();
+        egui::Frame::none()
+            .fill(mix_color(panel, Color32::BLACK, 0.35))
+            .stroke(Stroke::new(1.0_f32, border))
+            .rounding(Rounding::same(999.0))
+            .inner_margin(egui::Margin::symmetric(14.0, 8.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    if icon_button(
+                        ui,
+                        Icon::Shuffle,
+                        self.tr().shuffle,
+                        self.settings.shuffle,
+                        has_tracks,
+                        40.0,
+                    ) {
+                        self.settings.shuffle = !self.settings.shuffle;
+                        self.settings.save();
+                    }
+                    if icon_button(ui, Icon::Prev, self.tr().prev, false, has_tracks, 40.0) {
+                        self.prev();
+                    }
+                    let is_playing = self.player.as_ref().map_or(false, |pl| pl.is_playing());
+                    let tip = if is_playing {
+                        self.tr().pause
+                    } else {
+                        self.tr().play
+                    };
+                    if play_button_sized(ui, is_playing, has_tracks, tip, 56.0) {
+                        self.play_pause();
+                    }
+                    if icon_button(
+                        ui,
+                        Icon::Stop,
+                        self.tr().stop,
+                        false,
+                        self.current.is_some(),
+                        40.0,
+                    ) {
+                        self.stop_current();
+                    }
+                    if icon_button(ui, Icon::Next, self.tr().next, false, has_tracks, 40.0) {
+                        self.next();
+                    }
+                    if icon_button(
+                        ui,
+                        Icon::Repeat,
+                        self.tr().repeat,
+                        self.settings.repeat,
+                        true,
+                        40.0,
+                    ) {
+                        self.settings.repeat = !self.settings.repeat;
+                        self.settings.save();
+                    }
+                });
+            });
+    }
+
+    fn modern_volume_row(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let _ = icon_button(ui, Icon::Volume, self.tr().volume, false, false, 26.0);
+            let mut volume = self.settings.volume;
+            let slider = egui::Slider::new(&mut volume, 0.0..=1.0)
+                .show_value(false)
+                .trailing_fill(true);
+            if ui.add(slider).changed() {
+                self.settings.volume = volume;
+                if let Some(pl) = self.player.as_mut() {
+                    pl.set_volume(volume);
+                }
+            }
+            if ui.input(|i| i.pointer.any_released()) {
+                self.settings.save();
+            }
+        });
+    }
+
+    fn modern_messages(&self, ui: &mut egui::Ui) {
+        if let Some(msg) = &self.message {
+            let color = if self.message_error { ERROR } else { accent() };
+            ui.colored_label(color, msg);
+        }
+        if let Some(err) = self.init_error {
+            ui.colored_label(ERROR, self.error_text(err, None));
+        }
+    }
+
+    /// Striscia copertine in basso: scorrevole anche con la rotella,
+    /// clic su una miniatura avvia quel brano.
+    fn modern_strip(
+        &mut self,
+        ui: &mut egui::Ui,
+        strip: Rect,
+        panel: Color32,
+        muted_c: Color32,
+    ) {
+        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(strip), |ui| {
+            if self.tracks.is_empty() {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(34.0);
+                    ui.label(
+                        RichText::new(self.tr().playlist_empty)
+                            .size(14.0)
+                            .color(muted_c),
+                    );
+                });
+                return;
+            }
+            let mut clicked = None;
+            egui::ScrollArea::horizontal()
+                .id_salt("striscia-copertine")
+                .auto_shrink([false; 2])
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 12.0;
+                        for i in 0..self.tracks.len() {
+                            let selected = self.current == Some(i);
+                            let (rect, resp) =
+                                ui.allocate_exact_size(Vec2::new(84.0, 112.0), Sense::click());
+                            let cover_rect = Rect::from_min_size(rect.min, Vec2::splat(84.0));
+                            let p = ui.painter();
+                            // Solo le miniature visibili vengono
+                            // decodificate e disegnate.
+                            let tex = if ui.is_rect_visible(cover_rect) {
+                                self.cover_thumbnail(ui.ctx(), i)
+                            } else {
+                                None
+                            };
+                            match tex {
+                                Some(id) => {
+                                    egui::Image::new((id, Vec2::splat(84.0)))
+                                        .rounding(Rounding::same(12.0))
+                                        .paint_at(ui, cover_rect);
+                                }
+                                None => {
+                                    // Senza copertina: disco colorato con
+                                    // l'iniziale del titolo.
+                                    p.rect_filled(
+                                        cover_rect,
+                                        Rounding::same(12.0),
+                                        mix_color(panel, accent(), 0.35),
+                                    );
+                                    let c = cover_rect.center();
+                                    p.circle_filled(c, 30.0, Color32::from_gray(24));
+                                    p.circle_stroke(
+                                        c,
+                                        30.0,
+                                        Stroke::new(1.0_f32, Color32::from_white_alpha(70)),
+                                    );
+                                    p.circle_filled(c, 10.0, accent());
+                                    let initial = self
+                                        .track_title(i)
+                                        .chars()
+                                        .next()
+                                        .unwrap_or('♪')
+                                        .to_uppercase()
+                                        .to_string();
+                                    p.text(
+                                        c,
+                                        Align2::CENTER_CENTER,
+                                        initial,
+                                        FontId::proportional(17.0),
+                                        Color32::WHITE,
+                                    );
+                                }
+                            }
+                            p.rect_stroke(
+                                cover_rect.shrink(1.0),
+                                Rounding::same(12.0),
+                                Stroke::new(
+                                    if selected { 2.5_f32 } else { 1.0_f32 },
+                                    if selected {
+                                        accent()
+                                    } else {
+                                        Color32::from_white_alpha(45)
+                                    },
+                                ),
+                            );
+                            let title = self.track_title(i);
+                            let shown_title = truncate_to_width(
+                                p,
+                                &title,
+                                FontId::proportional(11.5),
+                                84.0,
+                            );
+                            p.text(
+                                egui::pos2(rect.center().x, rect.bottom() - 20.0),
+                                Align2::CENTER_TOP,
+                                shown_title,
+                                FontId::proportional(11.5),
+                                if selected {
+                                    mix_color(accent(), Color32::WHITE, 0.35)
+                                } else {
+                                    muted_c
+                                },
+                            );
+                            let resp = resp.on_hover_text(title);
+                            if resp
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                clicked = Some(i);
+                            }
+                        }
+                    });
+                });
+            if let Some(i) = clicked {
+                self.play_index(i);
+            }
+        });
+    }
+
+    /// Area centrale dei Temi Moderni. Moderno 1: disco grande in
+    /// alto al centro, comandi sotto. Moderno 2: orizzontale stile
+    /// CarPlayer, disco a sinistra e comandi a destra. In entrambi
+    /// striscia copertine in basso.
+    fn modern_central(&mut self, ctx: &egui::Context, interface: Interface) {
+        let (bg, panel, border, muted_c) = self.modern_colors();
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::none()
+                    .fill(bg)
+                    .inner_margin(egui::Margin::symmetric(14.0, 12.0)),
+            )
+            .show(ctx, |ui| {
+                let full = ui.available_rect_before_wrap();
+                // Sfumatura verticale tinta del colore scelto, come i
+                // fondi di CarPlayer: leggera, disegnata una volta.
+                {
+                    use egui::epaint::Vertex;
+                    let top = mix_color(bg, accent(), 0.20);
+                    let mut mesh = egui::Mesh::default();
+                    for (pos, color) in [
+                        (full.left_top(), top),
+                        (full.right_top(), top),
+                        (full.right_bottom(), bg),
+                        (full.left_bottom(), bg),
+                    ] {
+                        mesh.vertices.push(Vertex {
+                            pos,
+                            uv: egui::pos2(0.0, 0.0),
+                            color,
+                        });
+                    }
+                    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+                    ui.painter().add(egui::Shape::mesh(mesh));
+                }
+
+                let strip_h = 122.0;
+                let gap = 12.0;
+                let stage_h = (full.height() - strip_h - gap).max(230.0);
+                let stage = Rect::from_min_size(full.min, Vec2::new(full.width(), stage_h));
+                let p = ui.painter();
+                p.rect_filled(stage, Rounding::same(18.0), panel);
+                p.rect_stroke(
+                    stage.shrink(0.5),
+                    Rounding::same(18.0),
+                    Stroke::new(1.0_f32, border),
+                );
+                let inner = stage.shrink(18.0);
+
+                if interface == Interface::Modern2 {
+                    // Orizzontale: disco a sinistra, resto a destra.
+                    let disc_size = inner
+                        .height()
+                        .min(300.0)
+                        .min(inner.width() * 0.40)
+                        .clamp(130.0, 300.0);
+                    let disc_center =
+                        egui::pos2(inner.left() + disc_size * 0.5, inner.center().y);
+                    draw_vinyl_at(
+                        ui.painter(),
+                        disc_center,
+                        disc_size,
+                        self.angle,
+                        true,
+                        self.cover_tex.as_ref(),
+                    );
+                    self.disc_center = Some(disc_center);
+                    self.disc_radius = disc_size * 0.5;
+                    self.modern_scratch_ring(ui, disc_center, disc_size);
+
+                    let info = Rect::from_min_max(
+                        egui::pos2(inner.left() + disc_size + 28.0, inner.top()),
+                        inner.max,
+                    );
+                    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(info), |ui| {
+                        ui.vertical(|ui| {
+                            ui.add_space(((info.height() - 236.0) * 0.5).max(0.0));
+                            self.modern_title_block(ui, muted_c, 26.0);
+                            ui.add_space(14.0);
+                            self.modern_seek_row(ui, muted_c, 430.0);
+                            ui.add_space(10.0);
+                            self.modern_controls(ui, panel, border);
+                            ui.add_space(10.0);
+                            self.modern_volume_row(ui);
+                            self.modern_messages(ui);
+                        });
+                    });
+                } else {
+                    // Moderno 1: disco sopra al centro, comandi sotto.
+                    let disc_size = (inner.height() - 252.0).clamp(150.0, 262.0);
+                    let disc_center = egui::pos2(
+                        inner.center().x,
+                        inner.top() + disc_size * 0.5,
+                    );
+                    draw_vinyl_at(
+                        ui.painter(),
+                        disc_center,
+                        disc_size,
+                        self.angle,
+                        true,
+                        self.cover_tex.as_ref(),
+                    );
+                    self.disc_center = Some(disc_center);
+                    self.disc_radius = disc_size * 0.5;
+                    self.modern_scratch_ring(ui, disc_center, disc_size);
+
+                    let info = Rect::from_min_max(
+                        egui::pos2(inner.left(), inner.top() + disc_size + 8.0),
+                        inner.max,
+                    );
+                    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(info), |ui| {
+                        ui.vertical_centered(|ui| {
+                            self.modern_title_block(ui, muted_c, 24.0);
+                            ui.add_space(8.0);
+                            // Avanzamento centrato, largo al massimo 540.
+                            let seek_w = info.width().min(540.0);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(seek_w, 26.0),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    self.modern_seek_row(ui, muted_c, 470.0);
+                                },
+                            );
+                            ui.add_space(8.0);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(334.0, 72.0),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    self.modern_controls(ui, panel, border);
+                                },
+                            );
+                            ui.add_space(8.0);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(220.0, 28.0),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    self.modern_volume_row(ui);
+                                },
+                            );
+                            self.modern_messages(ui);
+                        });
+                    });
+                }
+
+                let strip = Rect::from_min_size(
+                    egui::pos2(full.left(), stage.bottom() + gap),
+                    Vec2::new(full.width(), strip_h),
+                );
+                self.modern_strip(ui, strip, panel, muted_c);
+            });
+    }
+
+    fn modern_title_block(&self, ui: &mut egui::Ui, muted_c: Color32, title_size: f32) {
+        let title = self.title();
+        ui.add(
+            egui::Label::new(
+                RichText::new(&title)
+                    .size(title_size)
+                    .strong()
+                    .color(Color32::WHITE),
+            )
+            .truncate(),
+        )
+        .on_hover_text(title);
+        if let Some(a) = self.artist() {
+            ui.add(
+                egui::Label::new(RichText::new(&a).size(16.0).color(muted_c)).truncate(),
+            )
+            .on_hover_text(a);
+        } else {
+            ui.label(RichText::new(" ").size(16.0));
+        }
+    }
+
+    fn modern_scratch_ring(&self, ui: &egui::Ui, center: egui::Pos2, disc_size: f32) {
+        if let Some(sc) = &self.scratch {
+            let a = accent();
+            let alpha = (90.0 + (sc.velocity.abs() * 14.0).min(140.0)) as u8;
+            ui.painter().circle_stroke(
+                center,
+                disc_size * 0.5 + 3.0,
+                Stroke::new(
+                    2.5_f32,
+                    Color32::from_rgba_unmultiplied(a.r(), a.g(), a.b(), alpha),
+                ),
+            );
+        }
+    }
+}
+
 impl App {
     fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool) {
         // Schermo intero manuale (pulsante/F11) o uscita: mai in
@@ -4825,7 +5794,11 @@ impl App {
                                 .size(15.0)
                                 .color(muted(dark)),
                             );
-                            let next_idx = if i + 1 < self.tracks.len() {
+                            // Col casuale acceso il prossimo non si sa
+                            // prima: meglio non annunciarlo.
+                            let next_idx = if self.settings.shuffle {
+                                None
+                            } else if i + 1 < self.tracks.len() {
                                 Some(i + 1)
                             } else if self.settings.repeat && !self.tracks.is_empty() {
                                 Some(0)
@@ -5060,7 +6033,15 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        apply_style(ctx, self.settings.dark, self.settings.accent);
+        // Il Tema Moderno è sempre scuro (stile CarPlayer): chiaro/
+        // scuro resta per il Tema Semplice e lo schermo intero.
+        let interface = self.settings.interface;
+        let modern = interface.is_modern();
+        apply_style(
+            ctx,
+            self.settings.dark || modern,
+            self.settings.accent,
+        );
 
         // File aperti mentre il programma è già in esecuzione (seconda
         // istanza inoltrata qui): porta la finestra davanti e chiedi
@@ -5408,7 +6389,15 @@ impl eframe::App for App {
             }
         } else {
         egui::TopBottomPanel::top("top")
-            .frame(egui::Frame::none().inner_margin(egui::Margin::symmetric(10.0, 3.0)))
+            .frame(
+                egui::Frame::none()
+                    .fill(if modern {
+                        self.modern_colors().0
+                    } else {
+                        Color32::TRANSPARENT
+                    })
+                    .inner_margin(egui::Margin::symmetric(10.0, 3.0)),
+            )
             .show(ctx, |ui| {
                 egui::menu::bar(ui, |ui| {
                     ui.label(
@@ -5442,14 +6431,33 @@ impl eframe::App for App {
                         self.show_settings = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (icon, tip) = if self.settings.show_list {
-                            (Icon::Solo, self.tr().show_solo)
+                        if modern {
+                            // Tendina playlist del Tema Moderno: il
+                            // pulsante la apre e la richiude, la
+                            // finestra si allarga/restringe di
+                            // conseguenza (logica misure in fondo).
+                            if icon_button(
+                                ui,
+                                Icon::Playlist,
+                                self.tr().show_playlist,
+                                self.settings.drawer_open,
+                                true,
+                                28.0,
+                            ) {
+                                self.settings.drawer_open = !self.settings.drawer_open;
+                                self.settings.save();
+                            }
                         } else {
-                            (Icon::Playlist, self.tr().show_playlist)
-                        };
-                        if icon_button(ui, icon, tip, !self.settings.show_list, true, 28.0) {
-                            self.settings.show_list = !self.settings.show_list;
-                            self.settings.save();
+                            let (icon, tip) = if self.settings.show_list {
+                                (Icon::Solo, self.tr().show_solo)
+                            } else {
+                                (Icon::Playlist, self.tr().show_playlist)
+                            };
+                            if icon_button(ui, icon, tip, !self.settings.show_list, true, 28.0)
+                            {
+                                self.settings.show_list = !self.settings.show_list;
+                                self.settings.save();
+                            }
                         }
                         if icon_button(
                             ui,
@@ -5469,160 +6477,21 @@ impl eframe::App for App {
                 });
             });
 
-        // Playlist a destra.
-        if self.settings.show_list {
-            egui::SidePanel::right("playlist")
-                .resizable(true)
-                .default_width(240.0)
-                .min_width(210.0)
-                .max_width(340.0)
-                .frame(
-                    egui::Frame::none()
-                        .fill(if dark {
-                            Color32::from_rgb(21, 23, 28)
-                        } else {
-                            Color32::from_rgb(250, 251, 253)
-                        })
-                        .inner_margin(egui::Margin::symmetric(10.0, 8.0)),
-                )
-                .show(ctx, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(self.tr().playlist).size(16.0).strong());
-                        if !self.tracks.is_empty() {
-                            ui.label(
-                                RichText::new(
-                                    self.tr()
-                                        .tracks_count
-                                        .replace("{n}", &self.tracks.len().to_string()),
-                                )
-                                .small()
-                                .color(muted(dark)),
-                            );
-                        }
-                    });
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        if ui
-                            .small_button(self.tr().open_playlist)
-                            .on_hover_text(self.tr().open_playlist)
-                            .clicked()
-                        {
-                            self.open_playlist_dialog();
-                        }
-                        if ui
-                            .add_enabled(
-                                !self.tracks.is_empty(),
-                                egui::Button::new(self.tr().save_playlist).small(),
-                            )
-                            .on_hover_text(self.tr().save_playlist)
-                            .clicked()
-                        {
-                            self.save_playlist_dialog();
-                        }
-                        if ui
-                            .add_enabled(
-                                !self.tracks.is_empty(),
-                                egui::Button::new(self.tr().clear_playlist).small(),
-                            )
-                            .clicked()
-                        {
-                            self.clear_playlist();
-                        }
-                    });
-                    ui.add_space(6.0);
-                    if self.tracks.is_empty() {
-                        ui.label(RichText::new(self.tr().playlist_empty).weak());
-                    }
-                    let mut clicked = None;
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false; 2])
-                        .show(ui, |ui| {
-                            for i in 0..self.tracks.len() {
-                                let selected = self.current == Some(i);
-                                let row_h = 34.0;
-                                let (rect, resp) = ui.allocate_exact_size(
-                                    Vec2::new(ui.available_width(), row_h),
-                                    Sense::click(),
-                                );
-                                let bg = if selected {
-                                    accent().gamma_multiply(if dark { 0.32 } else { 0.18 })
-                                } else if resp.hovered() {
-                                    ui.visuals().widgets.hovered.weak_bg_fill
-                                } else {
-                                    Color32::TRANSPARENT
-                                };
-                                let p = ui.painter();
-                                p.rect_filled(rect, Rounding::same(8.0), bg);
-                                if selected {
-                                    p.rect_filled(
-                                        Rect::from_min_size(
-                                            rect.min + Vec2::new(0.0, 6.0),
-                                            Vec2::new(3.0, row_h - 12.0),
-                                        ),
-                                        Rounding::same(2.0),
-                                        accent(),
-                                    );
-                                }
-                                let title = self.track_title(i);
-                                let subtitle = self.tracks[i]
-                                    .artist
-                                    .clone()
-                                    .unwrap_or_default();
-                                let text_color = ui.visuals().text_color();
-                                // Lascia spazio alla durata a destra: il
-                                // titolo si tronca con i puntini invece di
-                                // sbordare fuori dalla riga.
-                                let title = truncate_to_width(
-                                    p,
-                                    &title,
-                                    FontId::proportional(13.0),
-                                    rect.width() - 52.0,
-                                );
-                                p.text(
-                                    rect.min + Vec2::new(10.0, 4.0),
-                                    Align2::LEFT_TOP,
-                                    &title,
-                                    FontId::proportional(13.0),
-                                    if selected { accent() } else { text_color },
-                                );
-                                if !subtitle.is_empty() {
-                                    let subtitle = truncate_to_width(
-                                        p,
-                                        &subtitle,
-                                        FontId::proportional(11.0),
-                                        rect.width() - 20.0,
-                                    );
-                                    p.text(
-                                        rect.min + Vec2::new(10.0, 19.0),
-                                        Align2::LEFT_TOP,
-                                        &subtitle,
-                                        FontId::proportional(11.0),
-                                        muted(dark),
-                                    );
-                                }
-                                if let Some(d) = self.tracks[i].duration {
-                                    p.text(
-                                        rect.max - Vec2::new(8.0, 9.0),
-                                        Align2::RIGHT_TOP,
-                                        fmt_time(d),
-                                        FontId::proportional(11.0),
-                                        muted(dark),
-                                    );
-                                }
-                                if resp
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .clicked()
-                                {
-                                    clicked = Some(i);
-                                }
-                                ui.add_space(2.0);
-                            }
-                        });
-                    if let Some(i) = clicked {
-                        self.play_index(i);
-                    }
-                });
-        }
+        // Playlist: colonna nel Tema Semplice, tendina a destra nel
+        // Moderno 1, tendina da sotto nel Moderno 2.
+        if modern {
+            if self.settings.drawer_open {
+                if interface == Interface::Modern1 {
+                    self.playlist_panel(ctx, dark, true);
+                } else {
+                    self.playlist_drawer_bottom(ctx);
+                }
+            }
+            self.modern_central(ctx, interface);
+        } else {
+            if self.settings.show_list {
+                self.playlist_panel(ctx, dark, false);
+            }
 
         egui::CentralPanel::default()
             .frame(
@@ -5791,6 +6660,7 @@ impl eframe::App for App {
                 }
             });
         });
+        } // fine Tema Semplice
 
         } // fine interfaccia normale (non a schermo intero)
 
@@ -5798,8 +6668,44 @@ impl eframe::App for App {
         if self.show_settings {
             let t = self.tr();
             let mut changed = false;
-            let open = modal(ctx, "impostazioni", t.settings, 330.0, dark, |ui| {
+            let open = modal(ctx, "impostazioni", t.settings, 330.0, dark || modern, |ui| {
                     ui.add_space(2.0);
+                    ui.label(RichText::new(t.interface).size(15.0).strong());
+                    ui.add_space(4.0);
+                    // Tre interfacce, etichette chiare a tutta
+                    // larghezza: Semplice, Moderno 1 disco sopra,
+                    // Moderno 2 disco a sinistra.
+                    for (value, label) in [
+                        (Interface::Simple, t.theme_simple),
+                        (Interface::Modern1, t.theme_modern1),
+                        (Interface::Modern2, t.theme_modern2),
+                    ] {
+                        let selected = self.settings.interface == value;
+                        let text = RichText::new(label).size(14.0);
+                        let text = if selected {
+                            text.color(Color32::WHITE).strong()
+                        } else {
+                            text.color(ui.visuals().text_color())
+                        };
+                        let button = egui::Button::new(text)
+                            .fill(if selected {
+                                accent()
+                            } else {
+                                ui.visuals().widgets.inactive.weak_bg_fill
+                            })
+                            .rounding(Rounding::same(9.0))
+                            .min_size(Vec2::new(ui.available_width(), 30.0));
+                        if ui.add(button).clicked() && !selected {
+                            self.settings.interface = value;
+                            changed = true;
+                        }
+                        ui.add_space(4.0);
+                    }
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(t.interface_hint).small().weak());
+                    ui.add_space(12.0);
+                    ui.separator();
+                    ui.add_space(10.0);
                     ui.label(RichText::new(t.appearance).size(15.0).strong());
                     ui.add_space(4.0);
                     changed |= segmented(
@@ -5974,7 +6880,7 @@ impl eframe::App for App {
         // Finestra Informazioni: aggiornamenti + donazioni.
         if self.show_info {
             let t = self.tr();
-            let open = modal(ctx, "informazioni", t.about, 410.0, dark, |ui| {
+            let open = modal(ctx, "informazioni", t.about, 410.0, dark || modern, |ui| {
                     ui.add_space(2.0);
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(t.app_name).size(19.0).strong());
@@ -6058,7 +6964,7 @@ impl eframe::App for App {
                     t.replace_playlist_title
                 },
                 420.0,
-                dark,
+                dark || modern,
                 |ui| {
                     ui.label(if external {
                         t.external_open_body
@@ -6113,28 +7019,82 @@ impl eframe::App for App {
             );
         }
 
-        // Altezza compatta in base al numero di brani: si riadatta
-        // all'avvio e quando il numero di brani o la visibilità della
-        // playlist cambiano (aggiunta, rimozione, svuotamento, nuova
-        // playlist), mai oltre il massimo della 2.1.2. La larghezza
-        // scelta dall'utente resta com'è, e se la finestra è massimizzata
-        // o a schermo intero non viene toccata.
-        let size_key = (self.tracks.len(), self.settings.show_list);
-        if !self.fullscreen && self.sized_for != Some(size_key) {
-            self.sized_for = Some(size_key);
+        // Misure finestra. Tema Semplice: altezza compatta in base al
+        // numero di brani, si riadatta all'avvio e quando numero di
+        // brani o visibilità playlist cambiano, mai oltre il massimo
+        // della 2.1.2; la larghezza scelta dall'utente resta com'è.
+        // Tema Moderno: misura fissa larga, la tendina aperta allarga
+        // la finestra invece di coprire il disco. I ridimensionamenti
+        // avvengono solo ai cambi di disposizione, mai a ogni frame, e
+        // mai se la finestra è massimizzata o a schermo intero.
+        if !self.fullscreen {
             let maximized = ctx.input(|i| {
                 i.viewport().maximized.unwrap_or(false)
                     || i.viewport().fullscreen.unwrap_or(false)
             });
+            let screen = ctx.screen_rect();
+            let layout = (interface, self.settings.drawer_open);
             if !maximized {
-                let height = compact_window_height(size_key.0, size_key.1);
-                let screen = ctx.screen_rect();
-                if (screen.height() - height).abs() > 1.0 {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(
-                        screen.width().max(440.0),
-                        height,
-                    )));
+                // Ricorda la larghezza del Semplice solo mentre è già
+                // attivo da almeno un frame (non durante il passaggio).
+                if !modern && self.layout_state.map_or(false, |(m, _)| m == Interface::Simple) {
+                    self.simple_width = screen.width().max(440.0);
                 }
+                if self.layout_state != Some(layout) {
+                    let first = self.layout_state.is_none();
+                    self.layout_state = Some(layout);
+                    // Minimo coerente col tema: il Moderno ha bisogno
+                    // di larghezza per disco e comandi.
+                    let modern_size =
+                        modern_window_size(interface, self.settings.drawer_open);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(
+                        modern_size
+                            .map(|(_, min)| min)
+                            .unwrap_or(Vec2::new(440.0, 460.0)),
+                    ));
+                    if let Some((want, min)) = modern_size {
+                        let monitor = ctx
+                            .input(|i| i.viewport().monitor_size)
+                            .unwrap_or(Vec2::new(1920.0, 1080.0));
+                        let target = Vec2::new(
+                            want.x.min((monitor.x - 40.0).max(min.x)),
+                            want.y.min((monitor.y - 60.0).max(min.y)),
+                        );
+                        if (screen.size() - target).length() > 1.0 {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(target));
+                        }
+                    } else if !first {
+                        // Ritorno al Semplice: larghezza ricordata e
+                        // altezza compatta per i brani presenti.
+                        let height = compact_window_height(
+                            self.tracks.len(),
+                            self.settings.show_list,
+                        );
+                        self.sized_for =
+                            Some((self.tracks.len(), self.settings.show_list));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(
+                            self.simple_width,
+                            height,
+                        )));
+                    }
+                }
+                if !modern {
+                    let size_key = (self.tracks.len(), self.settings.show_list);
+                    if self.sized_for != Some(size_key) {
+                        self.sized_for = Some(size_key);
+                        let height = compact_window_height(size_key.0, size_key.1);
+                        if (screen.height() - height).abs() > 1.0 {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
+                                Vec2::new(screen.width().max(440.0), height),
+                            ));
+                        }
+                    }
+                }
+            } else {
+                // Massimizzata: registra la disposizione senza toccare
+                // la finestra; al ripristino le misure si riadattano
+                // al prossimo cambio.
+                self.layout_state = Some(layout);
             }
         }
     }
@@ -6223,12 +7183,20 @@ fn main() -> eframe::Result<()> {
         // per non perdere il file aperto.
     }
 
+    // Misura iniziale coerente col tema salvato: chi ha scelto il
+    // Moderno riapre già largo (con tendina se era aperta).
+    let saved = Settings::load();
+    let (initial_size, min_size) =
+        match modern_window_size(saved.interface, saved.drawer_open) {
+            Some((size, min)) => ([size.x, size.y], [min.x, min.y]),
+            None => ([WINDOW_WIDTH, WINDOW_MIN_HEIGHT], [440.0, 460.0]),
+        };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(Lang::It.tr().window_title)
-            .with_icon(disc_icon(256, ACCENTS[0].1))
-            .with_inner_size([WINDOW_WIDTH, WINDOW_MIN_HEIGHT])
-            .with_min_inner_size([440.0, 460.0])
+            .with_icon(disc_icon(256, ACCENTS[saved.accent % 6].1))
+            .with_inner_size(initial_size)
+            .with_min_inner_size(min_size)
             .with_drag_and_drop(true),
         ..Default::default()
     };
@@ -6545,6 +7513,43 @@ mod tests {
     fn screensaver_topmost_only_when_auto() {
         assert!(screensaver_always_on_top(true));
         assert!(!screensaver_always_on_top(false));
+    }
+
+    #[test]
+    fn shuffle_pick_never_repeats_current() {
+        // Nessun brano o uno solo: niente da pescare.
+        assert_eq!(random_next_index(0, None, 42), None);
+        assert_eq!(random_next_index(1, Some(0), 42), None);
+        // Mai lo stesso brano, sempre dentro la playlist, e con semi
+        // diversi si pescano brani diversi (non è un fisso +1).
+        let mut seen = std::collections::HashSet::new();
+        for seed in 0..500u64 {
+            let pick = random_next_index(8, Some(3), seed.wrapping_mul(0x9E37_79B9)).unwrap();
+            assert!(pick < 8 && pick != 3, "seed {seed} pick {pick}");
+            seen.insert(pick);
+        }
+        assert!(seen.len() >= 5, "pesche troppo concentrate: {seen:?}");
+        // Senza brano attuale pesca comunque un brano valido.
+        assert!(random_next_index(4, None, 7).unwrap() < 4);
+        // Miscela colori del Tema Moderno: estremi esatti.
+        assert_eq!(mix_color(Color32::BLACK, Color32::WHITE, 0.0), Color32::BLACK);
+        assert_eq!(mix_color(Color32::BLACK, Color32::WHITE, 1.0), Color32::WHITE);
+    }
+
+    #[test]
+    fn modern_window_sizes_drawer_directions() {
+        assert!(modern_window_size(Interface::Simple, false).is_none());
+        // Moderno 1: tendina a destra allarga, altezza invariata.
+        let (closed, _) = modern_window_size(Interface::Modern1, false).unwrap();
+        let (open, _) = modern_window_size(Interface::Modern1, true).unwrap();
+        assert_eq!(open.x - closed.x, MODERN_DRAWER_WIDTH);
+        assert_eq!(open.y, closed.y);
+        // Moderno 2: tendina sotto allunga in altezza, larghezza uguale.
+        let (closed, _) = modern_window_size(Interface::Modern2, false).unwrap();
+        let (open, _) = modern_window_size(Interface::Modern2, true).unwrap();
+        assert_eq!(open.y - closed.y, MODERN_DRAWER_HEIGHT);
+        assert_eq!(open.x, closed.x);
+        assert!(closed.x > closed.y, "Moderno 2 deve essere orizzontale");
     }
 
     #[test]
