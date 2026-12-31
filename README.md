@@ -1,4 +1,4 @@
-# Lettore musicale CP 2.1.4
+# Lettore musicale CP 2.1.5
 
 🇬🇧 [English version](README.en.md)
 
@@ -17,6 +17,10 @@ Lettore musicale moderno e senza fronzoli per Windows. Un disco gira mentre la m
 <a href="https://paypal.me/PeppeCP"><img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal&style=for-the-badge" alt="Donate via PayPal" width="220"></a>
 
 Repository: https://github.com/gsepp86/LettoreMusicaleCP
+
+## Novità della versione 2.1.5
+
+- **Mini anteprima nella barra delle applicazioni più bella**: passando il mouse sull'icona, titolo e artista (con caratteri leggermente più piccoli) stanno su uno sfondo con la copertina del brano attenuata e sfocata, oppure con colori sfumati se la copertina manca. Mai l'interfaccia del programma, come sempre
 
 ## Novità della versione 2.1.4
 
@@ -104,7 +108,7 @@ Non serve installare codec o programmi aggiuntivi. Se `ffmpeg.exe` è presente a
 
 ## Installazione
 
-Scarica `LettoreMusicaleCP_Setup_2.1.4.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.1.4.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
+Scarica `LettoreMusicaleCP_Setup_2.1.5.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.1.5.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
 
 ### Impostarlo come programma predefinito su Windows 11
 

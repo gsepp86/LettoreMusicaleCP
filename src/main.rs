@@ -1,4 +1,4 @@
-// Lettore Musicale CP 2.1.4: disco in vinile, playlist, tag e copertine.
+// Lettore Musicale CP 2.1.5: disco in vinile, playlist, tag e copertine.
 // Formati: MP3, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, AIFF, CAF, MP2,
 // MKA/WebM/MP4 (audio) diretti; WMA tramite Media Foundation di Windows.
 // ffmpeg resta solo un ripiego facoltativo, mai obbligatorio.
@@ -54,7 +54,7 @@ const ACCENT: Color32 = Color32::from_rgb(58, 140, 235);
 const ACCENT_DEEP: Color32 = Color32::from_rgb(38, 106, 189);
 const PAYPAL: Color32 = Color32::from_rgb(0, 112, 186);
 const ERROR: Color32 = Color32::from_rgb(214, 82, 82);
-const VERSION: &str = "2.1.4";
+const VERSION: &str = "2.1.5";
 // Misure finestra: interfaccia leggermente più compatta della 2.1.2
 // (620x560). L'altezza si adatta al numero di brani, ma non supera mai
 // il massimo attuale di 560: oltre, la playlist scorre al suo interno.
@@ -1562,6 +1562,86 @@ fn spawn_update_check(tx: Sender<UpdateState>) {
 // DwmInvalidateIconicBitmaps fa ridisegnare l'anteprima.
 // ---------------------------------------------------------------------------
 
+/// Sfondo della mini anteprima nella barra delle applicazioni (RGBA,
+/// w*h*4 byte): con la copertina la usa attenuata, leggermente sfocata
+/// e con un velo più scuro al centro, così titolo e artista restano
+/// leggibili; senza copertina, colori sfumati coerenti col tema.
+/// Funzione pura e multipiattaforma: la usa la bitmap DWM su Windows
+/// ed è coperta da test.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn thumbnail_background(w: u32, h: u32, dark: bool, cover: Option<&[u8]>) -> Vec<u8> {
+    let (w, h) = (w.max(1), h.max(1));
+    if let Some(bytes) = cover {
+        if let Ok(img) = image::load_from_memory(bytes) {
+            let img = img
+                .resize_to_fill(w, h, image::imageops::FilterType::Triangle)
+                .to_rgb8();
+            let sigma = (w.min(h) as f32 / 48.0).max(1.0);
+            let img = image::imageops::blur(&img, sigma);
+            let mut out = Vec::with_capacity((w * h * 4) as usize);
+            for y in 0..h {
+                // Velo: più scuro verso il centro, dove sta il testo.
+                let veil = 0.62 - 0.22 * (std::f32::consts::PI * y as f32 / h as f32).sin();
+                for x in 0..w {
+                    let px = img.get_pixel(x, y).0;
+                    let gray = (px[0] as f32 * 0.3 + px[1] as f32 * 0.59 + px[2] as f32 * 0.11) as u8;
+                    for c in 0..3 {
+                        // Desatura un poco e attenua: sfondo, non protagonista.
+                        let mixed = px[c] as f32 * 0.75 + gray as f32 * 0.25;
+                        out.push((mixed * veil).clamp(0.0, 255.0) as u8);
+                    }
+                    out.push(255);
+                }
+            }
+            return out;
+        }
+    }
+    // Senza copertina: gradiente diagonale a tre colori con due aloni.
+    let stops: [(f32, f32, f32); 3] = if dark {
+        [(16.0, 24.0, 52.0), (64.0, 42.0, 116.0), (12.0, 92.0, 112.0)]
+    } else {
+        [(205.0, 226.0, 250.0), (238.0, 214.0, 246.0), (200.0, 240.0, 234.0)]
+    };
+    let lerp = |a: (f32, f32, f32), b: (f32, f32, f32), t: f32| {
+        (
+            a.0 + (b.0 - a.0) * t,
+            a.1 + (b.1 - a.1) * t,
+            a.2 + (b.2 - a.2) * t,
+        )
+    };
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let t = (x as f32 / w as f32) * 0.62 + (y as f32 / h as f32) * 0.38;
+            let (mut r, mut g, mut b) = if t < 0.5 {
+                lerp(stops[0], stops[1], t * 2.0)
+            } else {
+                lerp(stops[1], stops[2], (t - 0.5) * 2.0)
+            };
+            // Aloni morbidi agli angoli, come gli effetti a schermo intero.
+            for (cx, cy, strength) in [(0.12f32, 0.15f32, 26.0f32), (0.9, 0.85, 20.0)] {
+                let dx = x as f32 / w as f32 - cx;
+                let dy = y as f32 / h as f32 - cy;
+                let glow = strength * (-(dx * dx + dy * dy) * 6.0).exp();
+                if dark {
+                    r += glow;
+                    g += glow * 0.7;
+                    b += glow * 1.2;
+                } else {
+                    r -= glow * 0.4;
+                    g -= glow * 0.2;
+                    b += glow * 0.3;
+                }
+            }
+            out.push(r.clamp(0.0, 255.0) as u8);
+            out.push(g.clamp(0.0, 255.0) as u8);
+            out.push(b.clamp(0.0, 255.0) as u8);
+            out.push(255);
+        }
+    }
+    out
+}
+
 #[cfg(windows)]
 mod thumbnail {
     use std::sync::atomic::{AtomicIsize, Ordering};
@@ -1594,8 +1674,8 @@ mod thumbnail {
     const WM_DWMSENDICONICTHUMBNAIL: u32 = 0x0323;
     const WM_DWMSENDICONICLIVEPREVIEWBITMAP: u32 = 0x0326;
 
-    /// (titolo, artista, tema scuro) da mostrare nella miniatura.
-    static INFO: OnceLock<Mutex<(String, String, bool)>> = OnceLock::new();
+    /// (titolo, artista, tema scuro, copertina) della miniatura.
+    static INFO: OnceLock<Mutex<(String, String, bool, Option<Vec<u8>>)>> = OnceLock::new();
     static OLD_PROC: AtomicIsize = AtomicIsize::new(0);
     static HWND_RAW: AtomicIsize = AtomicIsize::new(0);
     /// File inoltrati da una seconda istanza (doppio clic / Apri con
@@ -1705,8 +1785,10 @@ mod thumbnail {
         }
     }
 
-    fn info_slot() -> &'static Mutex<(String, String, bool)> {
-        INFO.get_or_init(|| Mutex::new(("Lettore Musicale CP".to_string(), String::new(), true)))
+    fn info_slot() -> &'static Mutex<(String, String, bool, Option<Vec<u8>>)> {
+        INFO.get_or_init(|| {
+            Mutex::new(("Lettore Musicale CP".to_string(), String::new(), true, None))
+        })
     }
 
     /// True se il pulsante sinistro è stato rilasciato con il cursore
@@ -1735,12 +1817,12 @@ mod thumbnail {
     }
 
     /// Aggiorna traccia/artista e fa ridisegnare l'anteprima da DWM.
-    pub fn set_info(title: String, artist: String, dark: bool) {
+    pub fn set_info(title: String, artist: String, dark: bool, cover: Option<Vec<u8>>) {
         if let Ok(mut slot) = info_slot().lock() {
-            if *slot == (title.clone(), artist.clone(), dark) {
+            if *slot == (title.clone(), artist.clone(), dark, cover.clone()) {
                 return;
             }
-            *slot = (title, artist, dark);
+            *slot = (title, artist, dark, cover);
         }
         let hwnd = HWND_RAW.load(Ordering::SeqCst);
         if hwnd != 0 {
@@ -1755,9 +1837,9 @@ mod thumbnail {
     }
 
     /// Disegna la bitmap richiesta da DWM: solo titolo e artista, centrati,
-    /// su fondo coerente col tema. Niente interfaccia.
+    /// su sfondo copertina attenuata o colori sfumati. Niente interfaccia.
     unsafe fn make_bitmap(target_w: i32, target_h: i32) -> Option<HBITMAP> {
-        let (title, artist, dark) = info_slot().lock().ok()?.clone();
+        let (title, artist, dark, cover) = info_slot().lock().ok()?.clone();
         let (tw, th) = (target_w.max(80), target_h.max(50));
 
         let mut info = BITMAPINFO {
@@ -1781,21 +1863,20 @@ mod thumbnail {
         }
         let old_bitmap = SelectObject(dc, bitmap);
 
-        // Fondo del tema + sottile barra di accento in alto.
-        let (bg, fg, muted) = if dark {
-            (rgb(17, 19, 23), rgb(240, 242, 245), rgb(150, 155, 165))
-        } else {
-            (rgb(244, 246, 250), rgb(25, 28, 34), rgb(96, 102, 112))
-        };
-        let brush = CreateSolidBrush(bg);
-        let full = RECT {
-            left: 0,
-            top: 0,
-            right: tw,
-            bottom: th,
-        };
-        FillRect(dc, &full, brush);
-        let _ = DeleteObject(brush);
+        // Sfondo: copertina attenuata/sfocata se c'è, altrimenti colori
+        // sfumati. Scriviamo i pixel direttamente nella DIB (BGRA).
+        let has_cover = cover.is_some();
+        if !bits.is_null() {
+            let bg = super::thumbnail_background(tw as u32, th as u32, dark, cover.as_deref());
+            let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (tw * th * 4) as usize);
+            for (d, s) in dst.chunks_exact_mut(4).zip(bg.chunks_exact(4)) {
+                d[0] = s[2];
+                d[1] = s[1];
+                d[2] = s[0];
+                d[3] = 255;
+            }
+        }
+        // Sottile barra di accento in alto.
         let accent = CreateSolidBrush(rgb(58, 140, 235));
         let bar = RECT {
             left: 0,
@@ -1806,12 +1887,20 @@ mod thumbnail {
         FillRect(dc, &bar, accent);
         let _ = DeleteObject(accent);
 
+        // Testo bianco sulla copertina o sul gradiente scuro; scuro solo
+        // sul gradiente chiaro senza copertina.
+        let (fg, muted) = if dark || has_cover {
+            (rgb(245, 247, 250), rgb(205, 212, 222))
+        } else {
+            (rgb(25, 28, 34), rgb(80, 88, 100))
+        };
+
         SetBkMode(dc, TRANSPARENT);
         let pad = (tw / 14).max(8);
         let has_artist = !artist.trim().is_empty();
 
         // Titolo: grande e in grassetto, al massimo due righe.
-        let title_h = (th as f32 * if has_artist { 0.30 } else { 0.36 }) as i32;
+        let title_h = (th as f32 * if has_artist { 0.24 } else { 0.29 }) as i32;
         let font = CreateFontW(
             -title_h.max(12),
             0,
@@ -1829,7 +1918,6 @@ mod thumbnail {
             &HSTRING::from("Segoe UI"),
         );
         let old_font = SelectObject(dc, font);
-        SetTextColor(dc, fg);
         let mut title_rect = RECT {
             left: pad,
             top: if has_artist { th / 8 } else { th / 5 },
@@ -1837,6 +1925,22 @@ mod thumbnail {
             bottom: if has_artist { th * 5 / 8 } else { th * 4 / 5 },
         };
         let mut title_w: Vec<u16> = title.encode_utf16().collect();
+        if dark || has_cover {
+            // Ombra leggera: il testo resta leggibile sulla copertina.
+            SetTextColor(dc, rgb(0, 0, 0));
+            let mut shadow = title_rect;
+            shadow.left += 2;
+            shadow.right += 2;
+            shadow.top += 2;
+            shadow.bottom += 2;
+            DrawTextW(
+                dc,
+                &mut title_w,
+                &mut shadow,
+                DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS,
+            );
+        }
+        SetTextColor(dc, fg);
         DrawTextW(
             dc,
             &mut title_w,
@@ -1848,7 +1952,7 @@ mod thumbnail {
 
         // Artista: piu piccolo e attenuato, una riga.
         if has_artist {
-            let artist_h = (th as f32 * 0.20) as i32;
+            let artist_h = (th as f32 * 0.16) as i32;
             let font = CreateFontW(
                 -artist_h.max(10),
                 0,
@@ -1866,7 +1970,6 @@ mod thumbnail {
                 &HSTRING::from("Segoe UI"),
             );
             let old_font = SelectObject(dc, font);
-            SetTextColor(dc, muted);
             let mut artist_rect = RECT {
                 left: pad,
                 top: th * 5 / 8,
@@ -1874,6 +1977,21 @@ mod thumbnail {
                 bottom: th - th / 10,
             };
             let mut artist_w: Vec<u16> = artist.encode_utf16().collect();
+            if dark || has_cover {
+                SetTextColor(dc, rgb(0, 0, 0));
+                let mut shadow = artist_rect;
+                shadow.left += 1;
+                shadow.right += 1;
+                shadow.top += 1;
+                shadow.bottom += 1;
+                DrawTextW(
+                    dc,
+                    &mut artist_w,
+                    &mut shadow,
+                    DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
+                );
+            }
+            SetTextColor(dc, muted);
             DrawTextW(
                 dc,
                 &mut artist_w,
@@ -2348,6 +2466,10 @@ struct App {
     /// Brano per cui la dissolvenza automatica è già fallita una volta:
     /// non riprovare a ogni fotogramma, si passa puliti a fine brano.
     crossfade_failed_for: Option<usize>,
+    /// Ultima chiave inviata alla mini anteprima barra applicazioni:
+    /// si aggiorna solo quando cambiano brano, tema o lingua.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    thumb_key: Option<(Option<usize>, String, bool, Lang)>,
 }
 
 impl App {
@@ -2396,6 +2518,7 @@ impl App {
             cover_palette: Vec::new(),
             stopped: false,
             crossfade_failed_for: None,
+            thumb_key: None,
         };
         app.open_from_args();
         app
@@ -3574,17 +3697,23 @@ impl eframe::App for App {
             ));
         }
 
-        // Anteprima barra applicazioni: solo traccia e artista (scelta di Jos).
+        // Anteprima barra applicazioni: titolo e artista su sfondo
+        // copertina attenuata o colori sfumati, mai l'interfaccia.
         #[cfg(windows)]
         {
-            let (title, artist) = match self.current {
+            let (title, artist, cover) = match self.current {
                 Some(i) => (
                     self.track_title(i),
                     self.tracks[i].artist.clone().unwrap_or_default(),
+                    self.tracks[i].cover.clone(),
                 ),
-                None => (self.tr().app_name.to_string(), String::new()),
+                None => (self.tr().app_name.to_string(), String::new(), None),
             };
-            thumbnail::set_info(title, artist, dark);
+            let key = (self.current, title.clone(), dark, self.settings.lang);
+            if self.thumb_key.as_ref() != Some(&key) {
+                self.thumb_key = Some(key);
+                thumbnail::set_info(title, artist, dark, cover);
+            }
         }
 
         // Trascina e rilascia file audio, cartelle o playlist sulla finestra.
@@ -4477,6 +4606,39 @@ mod tests {
             Some(Duration::from_secs(2))
         );
         assert_eq!(effective_crossfade(3.0, Duration::ZERO), None);
+    }
+
+    #[test]
+    fn thumbnail_background_cover_and_gradient() {
+        // Senza copertina: gradiente non piatto, alfa piena.
+        let bg = thumbnail_background(120, 70, true, None);
+        assert_eq!(bg.len(), 120 * 70 * 4);
+        assert!(bg.chunks_exact(4).all(|p| p[3] == 255));
+        assert_ne!(&bg[0..4], &bg[bg.len() - 4..]);
+        // Con copertina chiara: attenuata dal velo, mai bianca piena.
+        let mut png = Vec::new();
+        let img = image::RgbImage::from_pixel(40, 40, image::Rgb([250, 240, 245]));
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(
+                &mut std::io::Cursor::new(&mut png),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        let bg = thumbnail_background(120, 70, true, Some(&png));
+        let center = &bg[(35 * 120 + 60) * 4..(35 * 120 + 60) * 4 + 4];
+        assert!(center[0] < 170, "velo troppo leggero: {center:?}");
+        // Prova visiva su richiesta: LMCP_THUMB_PROOF=/percorso scrive
+        // gli sfondi generati (copertina di esempio + gradiente).
+        if let Ok(dir) = std::env::var("LMCP_THUMB_PROOF") {
+            let cover = std::fs::read(format!("{dir}/copertina.png")).unwrap_or_default();
+            for (name, bytes) in [
+                ("anteprima-sfondo-copertina.png", thumbnail_background(560, 320, true, Some(&cover))),
+                ("anteprima-sfondo-sfumato.png", thumbnail_background(560, 320, true, None)),
+            ] {
+                let img = image::RgbaImage::from_raw(560, 320, bytes).unwrap();
+                img.save(format!("{dir}/{name}")).unwrap();
+            }
+        }
     }
 
 }

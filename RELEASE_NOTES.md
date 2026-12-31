@@ -1,8 +1,12 @@
-## Lettore Musicale CP 2.1.4
+## Lettore Musicale CP 2.1.5
 
 Lettore musicale moderno e senza fronzoli per Windows: un disco gira mentre la musica suona, la copertina dell'album occupa quasi tutto il disco e la playlist resta a portata di mano sulla destra. Interfaccia in italiano e inglese, tema scuro e chiaro.
 
-### Novità della 2.1.4
+### Novità della 2.1.5
+
+- **Mini anteprima nella barra delle applicazioni**: passando il mouse sull'icona del programma, la mini anteprima mostra titolo e artista con caratteri leggermente più piccoli, su uno sfondo con la copertina del brano attenuata e sfocata in modo che il testo resti ben leggibile. Se la copertina manca, lo sfondo è a colori sfumati coerenti col tema. Come sempre non si vede l'interfaccia del programma, solo brano e artista, e l'anteprima si aggiorna a ogni cambio brano, tema o lingua.
+
+### Novità della 2.1.4 (incluse)
 
 - **Copertina ammorbidita**: il contorno della copertina sul disco non si vede più tratteggiato o scalettato. Il bordo è ora ritagliato in cerchio con una sfumatura morbida, senza solchi o contorni sottili sopra la copertina e con riflessi più sfumati e discreti: il disco sembra più pulito e moderno, in finestra e a schermo intero, da fermo e mentre gira.
 - **Cerchio centrale sempre della stessa misura**: il cerchio al centro del disco, come il centro dei dischi di una volta, ora è grande uguale quando c'è la copertina e quando non c'è.
@@ -12,7 +16,7 @@ Lettore musicale moderno e senza fronzoli per Windows: un disco gira mentre la m
 
 ### Download
 
-Scarica **`LettoreMusicaleCP_Setup_2.1.4.exe`** qui sotto e avvialo: si installa anche sopra le versioni precedenti. Per impostarlo come predefinito su Windows 11: **Impostazioni → App → App predefinite → Lettore Musicale CP**, poi assegna le estensioni che vuoi. In alternativa, `LettoreMusicaleCP-2.1.4.exe` è la versione portatile a singolo file: basta scaricarla e avviarla (la portatile non si registra in Windows).
+Scarica **`LettoreMusicaleCP_Setup_2.1.5.exe`** qui sotto e avvialo: si installa anche sopra le versioni precedenti. Per impostarlo come predefinito su Windows 11: **Impostazioni → App → App predefinite → Lettore Musicale CP**, poi assegna le estensioni che vuoi. In alternativa, `LettoreMusicaleCP-2.1.5.exe` è la versione portatile a singolo file: basta scaricarla e avviarla (la portatile non si registra in Windows).
 
 ---
 
