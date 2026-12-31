@@ -1,4 +1,4 @@
-// Lettore Musicale CP 2.1.9: disco in vinile, playlist, tag e copertine.
+// Lettore Musicale CP 2.1.10: disco in vinile, playlist, tag e copertine.
 // Formati: MP3, FLAC, WAV, OGG Vorbis, Opus, M4A/AAC/ALAC, AIFF, CAF, MP2,
 // MKA/WebM/MP4 (audio) diretti; WMA tramite Media Foundation di Windows.
 // ffmpeg resta solo un ripiego facoltativo, mai obbligatorio.
@@ -79,7 +79,7 @@ fn set_accent_idx(idx: usize) {
 }
 const PAYPAL: Color32 = Color32::from_rgb(0, 112, 186);
 const ERROR: Color32 = Color32::from_rgb(214, 82, 82);
-const VERSION: &str = "2.1.9";
+const VERSION: &str = "2.1.10";
 // Misure finestra: interfaccia leggermente più compatta della 2.1.2
 // (620x560). L'altezza si adatta al numero di brani, ma non supera mai
 // il massimo attuale di 560: oltre, la playlist scorre al suo interno.
@@ -2069,7 +2069,7 @@ mod thumbnail {
     static OLD_PROC: AtomicIsize = AtomicIsize::new(0);
     static HWND_RAW: AtomicIsize = AtomicIsize::new(0);
     /// File inoltrati da una seconda istanza (doppio clic / Apri con /
-    /// Aggiungi alla coda mentre il programma è già in esecuzione), in
+    /// Aggiungi file alla riproduzione mentre il programma è già in esecuzione), in
     /// attesa nell'interfaccia. Il bool è vero per la coda: quei brani
     /// vanno in fondo alla playlist senza domande e senza interrompere.
     static INCOMING: OnceLock<Mutex<Vec<(bool, Vec<PathBuf>)>>> = OnceLock::new();
@@ -2739,6 +2739,153 @@ mod thumbnail {
 // Icone abbinate al tema colore (solo Windows, solo per-utente)
 // ---------------------------------------------------------------------------
 
+/// Voce tasto destro «Aggiungi file alla riproduzione Lettore
+/// Musicale CP»: l'installer la registra, ma se per qualche motivo
+/// manca (installazione vecchia, chiavi perse, percorso cambiato) la
+/// versione installata la ripristina da sola all'avvio nel registro
+/// per-utente. Solo se accanto all'eseguibile c'e la cartella icons\
+/// della versione installata: la portable a singolo file non registra
+/// nulla. Non cambia il programma predefinito. Su Windows 11 la voce
+/// classica sta in «Mostra altre opzioni».
+#[cfg(windows)]
+mod context_menu {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
+        HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ,
+        REG_VALUE_TYPE,
+    };
+    use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+
+    pub const LABEL: &str = "Aggiungi file alla riproduzione Lettore Musicale CP";
+    pub const EXTENSIONS: [&str; 20] = [
+        ".mp3", ".mp2", ".flac", ".wav", ".wave", ".ogg", ".oga", ".opus", ".m4a", ".aac",
+        ".alac", ".wma", ".aif", ".aiff", ".caf", ".mka", ".webm", ".mp4", ".m3u8", ".m3u",
+    ];
+
+    fn read_default(subkey: &str) -> Option<String> {
+        unsafe {
+            let mut key = HKEY::default();
+            if RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                &HSTRING::from(subkey),
+                0,
+                KEY_QUERY_VALUE,
+                &mut key,
+            )
+            .is_err()
+            {
+                return None;
+            }
+            let mut kind = REG_VALUE_TYPE::default();
+            let mut len = 0u32;
+            let sized = RegQueryValueExW(
+                key,
+                PCWSTR::null(),
+                None,
+                Some(&mut kind),
+                None,
+                Some(&mut len),
+            );
+            if sized.is_err() || len == 0 {
+                let _ = RegCloseKey(key);
+                return None;
+            }
+            let mut buf = vec![0u8; len as usize];
+            let read = RegQueryValueExW(
+                key,
+                PCWSTR::null(),
+                None,
+                Some(&mut kind),
+                Some(buf.as_mut_ptr()),
+                Some(&mut len),
+            );
+            let _ = RegCloseKey(key);
+            if read.is_err() {
+                return None;
+            }
+            let wide: Vec<u16> = buf[..len as usize]
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .take_while(|&c| c != 0)
+                .collect();
+            Some(String::from_utf16_lossy(&wide))
+        }
+    }
+
+    fn set_value(subkey: &str, name: Option<&str>, value: &str) {
+        unsafe {
+            let mut key = HKEY::default();
+            let created = RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                &HSTRING::from(subkey),
+                0,
+                PCWSTR::null(),
+                REG_OPTION_NON_VOLATILE,
+                KEY_SET_VALUE,
+                None,
+                &mut key,
+                None,
+            );
+            if created.is_ok() {
+                let wide: Vec<u16> = value.encode_utf16().chain([0]).collect();
+                let bytes =
+                    std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2);
+                let name_wide: Vec<u16> = name
+                    .map(|n| n.encode_utf16().chain([0]).collect())
+                    .unwrap_or_default();
+                let name_ptr = if name.is_some() {
+                    PCWSTR(name_wide.as_ptr())
+                } else {
+                    PCWSTR::null()
+                };
+                let _ = RegSetValueExW(key, name_ptr, 0, REG_SZ, Some(bytes));
+                let _ = RegCloseKey(key);
+            }
+        }
+    }
+
+    pub fn ensure() {
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        let Some(dir) = exe.parent() else { return };
+        if !dir.join("icons").is_dir() {
+            return; // portable: niente registro
+        }
+        let command = format!("\"{}\" --coda \"%1\"", exe.display());
+        let icon = format!("{},0", exe.display());
+        let mut targets: Vec<String> = EXTENSIONS
+            .iter()
+            .map(|ext| {
+                format!(
+                    "Software\\Classes\\SystemFileAssociations\\{ext}\\shell\\LettoreMusicaleCPQueue"
+                )
+            })
+            .collect();
+        targets.push(
+            "Software\\Classes\\Directory\\shell\\LettoreMusicaleCPQueue".to_string(),
+        );
+        // Se comando ed etichetta sono gia giusti non toccare nulla.
+        let probe = format!("{}\\command", targets[0]);
+        if read_default(&probe).as_deref() == Some(command.as_str())
+            && read_default(&targets[0]).as_deref() == Some(LABEL)
+        {
+            return;
+        }
+        for verb in &targets {
+            set_value(verb, None, LABEL);
+            set_value(verb, Some("MUIVerb"), LABEL);
+            set_value(verb, Some("Icon"), &icon);
+            set_value(verb, Some("Position"), "Top");
+            set_value(&format!("{verb}\\command"), None, &command);
+        }
+        unsafe {
+            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+        }
+    }
+}
+
 /// Aggiorna icona dei file audio/playlist associati e dei collegamenti
 /// utente (Desktop e menu Start) con la variante colore installata in
 /// `icons\` accanto all'eseguibile. Solo registro per-utente (HKCU) e
@@ -3296,7 +3443,7 @@ struct App {
     disc_center: Option<egui::Pos2>,
     disc_radius: f32,
     scratch: Option<Scratch>,
-    /// Brani arrivati con «Aggiungi alla coda» in attesa di raggruppamento:
+    /// Brani arrivati con «Aggiungi file alla riproduzione» in attesa di raggruppamento:
     /// Esplora file invoca il programma una volta per file selezionato,
     /// si aspetta una breve quiete e si aggiungono tutti in ordine.
     pending_queue: Vec<PathBuf>,
@@ -3436,7 +3583,7 @@ impl App {
         }
     }
 
-    /// «Aggiungi alla coda»: brani in fondo alla playlist attuale,
+    /// «Aggiungi file alla riproduzione»: brani in fondo alla playlist attuale,
     /// senza interrompere quello in riproduzione e senza domande.
     /// Playlist .m3u/.m3u8 e cartelle vengono espanse. Se non c'è un
     /// brano corrente, il primo aggiunto viene selezionato pronto in
@@ -6059,6 +6206,9 @@ fn dedup_queue_batch(paths: Vec<PathBuf>) -> Vec<PathBuf> {
 }
 
 fn main() -> eframe::Result<()> {
+    // Voce tasto destro: la versione installata la ripristina se manca.
+    #[cfg(windows)]
+    context_menu::ensure();
     // Istanza singola su Windows: se il programma è già in esecuzione,
     // i file aperti con doppio clic / Apri con vengono inoltrati alla
     // finestra esistente, che chiede se aggiungerli alla playlist

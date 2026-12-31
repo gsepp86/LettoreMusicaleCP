@@ -1,4 +1,4 @@
-# Lettore musicale CP 2.1.9
+# Lettore musicale CP 2.1.10
 
 🇬🇧 [English version](README.en.md)
 
@@ -22,6 +22,10 @@ Lettore musicale moderno e senza fronzoli per Windows. Un disco gira mentre la m
 
 Repository: https://github.com/gsepp86/LettoreMusicaleCP
 
+## Novità della versione 2.1.10
+
+- **«Aggiungi file alla riproduzione Lettore Musicale CP» nel tasto destro** (2.1.10, solo versione installata): la voce per aggiungere file audio, playlist e cartelle alla riproduzione ora ha questo nome, sta in cima al menu classico e viene registrata sia per tutti gli utenti sia per l'utente che installa; in più, se per qualche motivo manca, il programma installato la ripristina da solo all'avvio. Installando sopra una versione precedente non si crea un doppione. Su Windows 11 si trova con tasto destro → **Mostra altre opzioni** (è il menu classico); su Windows 10 è direttamente nel menu del tasto destro. La portatile non la registra
+
 ## Novità della versione 2.1.9
 
 - **Salvaschermo in primo piano**: quando il salvaschermo automatico parte, si apre davanti a tutte le finestre aperte e copre lo schermo anche se Lettore Musicale CP era dietro altre app; muovendo il mouse esce e la finestra torna normale, senza restare sempre in primo piano
@@ -38,7 +42,7 @@ Repository: https://github.com/gsepp86/LettoreMusicaleCP
 - **Animazione minimale da salvaschermo**: nuova versione calma e scura dello sfondo, con pochi aloni lentissimi dai colori della copertina, disco e titolo discreti che derivano piano; è lo stile proposto per l'attivazione automatica, ma in Impostazioni puoi scegliere anche l'animazione **Completa** con gli effetti di sempre, rimasti identici
 - Lo schermo intero manuale (pulsante in alto a destra o F11) resta come prima: non si chiude muovendo il mouse, si esce con il pulsante o Esc
 - **Temi colore**: in **Impostazioni** scegli il colore dell'app (Azzurro CP, Viola, Verde, Arancio, Rosa o Grafite) oltre a chiaro/scuro; si applica a pulsanti, selezioni, disco, effetti e mini anteprima, e su Windows abbina anche icona dei file audio associati e collegamenti dell'utente (Desktop/menu Start). L'icona incorporata nell'eseguibile resta azzurra; la portable cambia colore nell'app ma non registra icone di sistema
-- **«Aggiungi alla coda Lettore Musicale CP» nel tasto destro** di Esplora file (solo versione installata): su file audio, playlist e cartelle supportati aggiunge i brani in fondo alla playlist senza interrompere quello in riproduzione e senza domande; con selezione multipla li aggiunge tutti in ordine. Se il programma è chiuso si apre con i brani in coda, primo brano pronto in pausa. Su Windows 11 la voce può stare in «Mostra altre opzioni»
+- **«Aggiungi file alla riproduzione Lettore Musicale CP» nel tasto destro** di Esplora file (solo versione installata): su file audio, playlist e cartelle supportati aggiunge i brani in fondo alla playlist senza interrompere quello in riproduzione e senza domande; con selezione multipla li aggiunge tutti in ordine. Se il programma è chiuso si apre con i brani aggiunti, primo brano pronto in pausa. Su Windows 11 la voce sta in tasto destro → «Mostra altre opzioni»; su Windows 10 è direttamente nel menu
 - **Scratch sul disco (DJ)** facoltativo (in **Impostazioni**, spento di default): trascinando il disco in cerchio, in finestra o a schermo intero manuale, il brano si sposta avanti e indietro come un vinile (circa un giro = 1,8 secondi nella 2.1.7, 3,0 dalla 2.1.8) e il suono si piega seguendo la mano; al rilascio la riproduzione riprende dalla nuova posizione, o resta in pausa se era in pausa. All'indietro si sente lo scrub della posizione: non è audio inverso vero
 
 ## Novità della versione 2.1.6
@@ -137,7 +141,7 @@ Non serve installare codec o programmi aggiuntivi. Se `ffmpeg.exe` è presente a
 
 ## Installazione
 
-Scarica `LettoreMusicaleCP_Setup_2.1.9.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.1.9.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
+Scarica `LettoreMusicaleCP_Setup_2.1.10.exe` dalla pagina delle release e avvialo: installa il programma (anche sopra una versione precedente) con icona nel menu Start e lo registra per i file audio e le playlist, senza cambiare il programma predefinito. In alternativa, `LettoreMusicaleCP-2.1.10.exe` è la versione portatile a singolo file: basta scaricarla e avviarla, non serve installare altro (la portatile non si registra in Windows).
 
 ### Impostarlo come programma predefinito su Windows 11
 
